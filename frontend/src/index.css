@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+/*
+ * SmartDocs.ai design tokens.
+ * Warm ivory surfaces, deep forest-green brand, ink typography, restrained borders.
+ * Status hues were validated with the dataviz palette checker (light surface): they always
+ * ship with an icon + text label, never color alone.
+ */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Source Serif 4 Variable", "Iowan Old Style", Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --color-background: #f8f6f0;
+  --color-surface: #fffefb;
+  --color-subtle: #f4f1ea;
+  --color-muted: #eeeae0;
+  --color-border: #e6e1d5;
+  --color-border-strong: #d5cfbf;
+
+  --color-ink: #1b1f1c;
+  --color-ink-secondary: #474c45;
+  --color-ink-muted: #767a70;
+  --color-ink-faint: #a29e93;
+
+  --color-brand: #1f4d3a;
+  --color-brand-hover: #173d2e;
+  --color-brand-soft: #e3ece4;
+  --color-brand-softer: #eff4ef;
+  --color-brand-ring: #8fb39d;
+
+  --color-good: #23865a;
+  --color-good-ink: #1b6b47;
+  --color-good-soft: #e5f2ea;
+  --color-info: #3d6fc4;
+  --color-info-ink: #2f5699;
+  --color-info-soft: #e8eef8;
+  --color-warn: #d9a21b;
+  --color-warn-ink: #85600d;
+  --color-warn-soft: #fbf1d9;
+  --color-bad: #c2362f;
+  --color-bad-ink: #9e2a24;
+  --color-bad-soft: #fae8e5;
+  --color-neutral: #8c877c;
+  --color-neutral-ink: #5f5b52;
+  --color-neutral-soft: #efece5;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --shadow-card: 0 1px 2px rgb(27 31 28 / 0.04), 0 0 0 1px rgb(27 31 28 / 0.02);
+  --shadow-raised: 0 8px 24px -8px rgb(27 31 28 / 0.12), 0 2px 6px rgb(27 31 28 / 0.05);
+  --shadow-overlay: 0 24px 48px -12px rgb(27 31 28 / 0.22), 0 4px 12px rgb(27 31 28 / 0.06);
+
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-pop-in: pop-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(4px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes shimmer {
+    from { background-position: -400px 0; }
+    to { background-position: 400px 0; }
+  }
+  @keyframes indeterminate {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(250%); }
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-background text-ink font-sans antialiased;
+    font-size: 14px;
+    line-height: 1.5;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection {
+    background: var(--color-brand-soft);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-ring);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
+@utility font-display {
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  letter-spacing: -0.015em;
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
