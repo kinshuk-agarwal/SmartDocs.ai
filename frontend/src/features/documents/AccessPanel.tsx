@@ -15,14 +15,11 @@ import { ROLE_LABEL } from "../auth/UserMenu";
 
 const REASON: Record<DocumentAccessEntry["reason"], string> = {
   tenant_admin: "Tenant admin",
-  all_domains: "Has all knowledge domains",
-  allowed_override: "Allowed on this document",
-  denied_override: "Denied on this document",
-  domains: "Granted every domain of this document",
-  missing_domains: "Missing domain access",
-  unclassified: "Document is unclassified",
   owner: "Uploaded this document",
-  not_owner: "Not their upload",
+  denied_override: "Denied on this document",
+  all_domains: "Has access to all documents",
+  allowed_override: "Allowed on this document",
+  not_shared: "Not shared with them",
 };
 
 type Override = "none" | "allow" | "deny";
@@ -67,7 +64,7 @@ export function AccessPanel({ documentId }: { documentId: string }) {
         <EmptyState compact icon={<ShieldCheck />} title="No members" />
       ) : (
         <>
-          <Banner tone="info" className="mx-5 mb-4">Overrides apply to one member and this document only. “Deny” always wins, except for tenant admins.</Banner>
+          <Banner tone="info" className="mx-5 mb-4">Overrides apply to one member and this document only. “Deny” wins over everything except tenant admins and the uploader.</Banner>
           <Table aria-label="Document access">
             <TableHeader>
               <TableRow>
@@ -85,10 +82,7 @@ export function AccessPanel({ documentId }: { documentId: string }) {
                   </TableCell>
                   <TableCell>
                     <Badge size="sm" variant={m.can_read ? "brand" : "muted"}>{m.can_read ? "Can read" : "No access"}</Badge>
-                    <div className="mt-1 text-[12px] text-ink-muted">
-                      {REASON[m.reason]}
-                      {m.missing_domains.length > 0 && `: ${m.missing_domains.map((d) => d.name).join(", ")}`}
-                    </div>
+                    <div className="mt-1 text-[12px] text-ink-muted">{REASON[m.reason]}</div>
                   </TableCell>
                   <TableCell>
                     {m.role === "tenant_admin" ? (

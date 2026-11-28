@@ -49,7 +49,9 @@ def check_csrf(request: Request) -> None:
 
 def get_resolved_session(request: Request, settings: SettingsDep, db: DbDep) -> ResolvedSession:
     check_csrf(request)
-    return AuthService(db, settings).resolve(request.cookies.get(settings.session_cookie_name))
+    resolved = AuthService(db, settings).resolve(request.cookies.get(settings.session_cookie_name))
+    db.commit()  # each sync dependency waits for its own worker thread: hold no connection meanwhile
+    return resolved
 
 
 ResolvedSessionDep = Annotated[ResolvedSession, Depends(get_resolved_session)]
@@ -58,6 +60,9 @@ ResolvedSessionDep = Annotated[ResolvedSession, Depends(get_resolved_session)]
 def get_principal(resolved: ResolvedSessionDep, settings: SettingsDep, db: DbDep, request: Request) -> Principal:
     principal = AuthService(db, settings).principal(resolved)
     request.state.principal = principal
+    # End the read transaction: a request waiting for a worker thread must not hold one of the few
+    # pooled database connections (under load the waiters exhausted the pool and requests failed).
+    db.commit()
     return principal
 
 
@@ -65,7 +70,9 @@ PrincipalDep = Annotated[Principal, Depends(get_principal)]
 
 
 def get_access(principal: PrincipalDep, db: DbDep) -> DocumentAccess:
-    return DocumentAccess.for_principal(db, principal)
+    access = DocumentAccess.for_principal(db, principal)
+    db.commit()  # as in get_principal: no connection held between dependency resolution and the endpoint
+    return access
 
 
 AccessDep = Annotated[DocumentAccess, Depends(get_access)]

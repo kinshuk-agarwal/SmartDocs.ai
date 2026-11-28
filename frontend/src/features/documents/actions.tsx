@@ -13,7 +13,7 @@ import { ApiError } from "@/lib/api/client";
 import type { DocumentSummary, JobDetail } from "@/lib/api/types";
 import { formatNumber, pluralize, shortId } from "@/lib/format";
 import { useDeleteDocument, useReindexDocument } from "@/lib/hooks";
-import { JOB_STATUS, statusMeta } from "@/lib/status";
+import { ACTIVE_JOB_STATUSES, JOB_STATUS, statusMeta } from "@/lib/status";
 
 export type DocumentRef = Pick<DocumentSummary, "id" | "filename" | "status">;
 
@@ -22,8 +22,8 @@ export const canReindex = (doc: Pick<DocumentSummary, "status" | "current_versio
 export const canDelete = (doc: Pick<DocumentSummary, "status">) => doc.status !== "deleted";
 
 /**
- * Reindexing runs synchronously on the server: the request returns the finished job.
- * The toast reports that final result and links to the job record.
+ * Reindexing is queued for the ingestion worker (or, in inline mode, finished within the request).
+ * The toast reports what happened and links to the job record, which shows live progress.
  */
 export function useReindexFlow() {
   const mutation = useReindexDocument();
@@ -33,12 +33,18 @@ export function useReindexFlow() {
   const reindex = React.useCallback(async (doc: DocumentRef) => {
     setPendingId(doc.id);
     const toastId = toast.loading(`Reindexing ${doc.filename}…`, {
-      description: "Parsing, chunking, embedding and verifying on the server. This finishes when the job does.",
+      description: "Queuing parsing, chunking, embedding and verification.",
     });
     try {
       const job: JobDetail = await mutation.mutateAsync(doc.id);
       const meta = statusMeta(JOB_STATUS, job.status);
       const view = { label: "View job", onClick: () => navigate(`/pipeline/jobs/${job.id}`) };
+      if (ACTIVE_JOB_STATUSES.has(job.status)) {
+        toast.success(`Reindex queued: ${doc.filename}`, {
+          id: toastId, description: `The ingestion worker processes it in the background · job ${shortId(job.id)}`, action: view,
+        });
+        return;
+      }
       const description = `${formatNumber(job.metrics.vectors_verified)} vectors verified · job ${shortId(job.id)}`;
       if (job.status === "succeeded") toast.success(`Reindexed ${doc.filename}`, { id: toastId, description, action: view });
       else toast.error(`Reindex ${meta.label.toLowerCase()}: ${doc.filename}`, {

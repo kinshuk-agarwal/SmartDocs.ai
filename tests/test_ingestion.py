@@ -399,7 +399,7 @@ def test_documents_endpoints_shape(client):
     detail = client.get(f"/documents/{d['id']}").json()
     v = detail["current_version"]
     assert v["content_hash"] and v["size_bytes"] == len(POLICY.encode())
-    assert v["chunking_strategy"] == "parent_child:parent=60:parent_overlap=0:child=24:child_overlap=4:tokens=approx_v1:clean=v1:ctx=v1"
+    assert v["chunking_strategy"] == "parent_child:parent=60:parent_overlap=0:child=24:child_overlap=4:tokens=approx_v1:clean=v1:ctx=v1:sections=v1"
     assert v["parent_chunk_count"] > 0
     assert client.get("/documents/nope").status_code == 404
     jobs = client.get("/ingestion/jobs").json()["jobs"]

@@ -129,3 +129,22 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Service topology (features/system): moving dashes on connections that carried traffic, and a
+   pulsing ring around failed components. Both stop under prefers-reduced-motion (rule above). */
+.topology-flow {
+  animation: topology-flow 1.2s linear infinite;
+}
+@keyframes topology-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+.topology-alarm {
+  animation: topology-alarm 1.6s ease-in-out infinite;
+}
+@keyframes topology-alarm {
+  50% {
+    opacity: 0.25;
+  }
+}

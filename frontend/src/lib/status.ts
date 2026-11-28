@@ -1,4 +1,5 @@
 import {
+  Clock3,
   AlertTriangle,
   Archive,
   Ban,
@@ -45,6 +46,8 @@ export const VERSION_STATUS: Vocabulary = {
 };
 
 export const JOB_STATUS: Vocabulary = {
+  receiving: { label: "Receiving files", tone: "neutral", icon: Loader2, spin: true },
+  queued: { label: "Queued", tone: "neutral", icon: Clock3 },
   running: { label: "Running", tone: "info", icon: Loader2, spin: true },
   succeeded: { label: "Succeeded", tone: "good", icon: CheckCircle2 },
   partially_failed: { label: "Partially failed", tone: "warn", icon: AlertTriangle },
@@ -53,6 +56,7 @@ export const JOB_STATUS: Vocabulary = {
 };
 
 export const ITEM_STATUS: Vocabulary = {
+  queued: { label: "Queued", tone: "neutral", icon: Clock3 },
   running: { label: "Running", tone: "info", icon: Loader2, spin: true },
   succeeded: { label: "Succeeded", tone: "good", icon: CheckCircle2 },
   duplicate: { label: "Duplicate", tone: "neutral", icon: Copy },
@@ -76,6 +80,7 @@ export const CLASSIFICATION_SOURCE_LABEL: Record<string, string> = {
   api: "API",
   import: "Import",
   rule: "Rule",
+  upload: "Set at upload",
 };
 
 export const FIELD_TYPE_LABEL: Record<string, string> = {
@@ -118,6 +123,8 @@ export const STAGE_LABEL: Record<string, string> = {
 };
 
 export const RETRYABLE_JOB_STATUSES = new Set(["failed", "partially_failed", "interrupted"]);
+/** Jobs still being worked on (or waiting for a worker): their pages refresh until they finish. */
+export const ACTIVE_JOB_STATUSES = new Set(["receiving", "queued", "running"]);
 
 export function humanize(value: string): string {
   const s = value.replace(/_/g, " ");

@@ -1,19 +1,12 @@
-"""Owner visibility (DOCUMENT_VISIBILITY=owner, the default): members see only what they uploaded,
-tenant admins see and manage everything."""
+"""Ownership-based access (the only access model): members see what they uploaded plus explicit
+shares, tenant admins see and manage everything."""
 from __future__ import annotations
-
-from dataclasses import replace
 
 import pytest
 from conftest import upload
 
 ALPHA = "Alpha quarterly forecast: the lighthouse project budget grows by twelve percent. " * 4
 BRAVO = "Bravo field notes: the submarine cable inspection found corrosion near the harbour. " * 4
-
-
-@pytest.fixture
-def settings(settings):
-    return replace(settings, document_visibility="owner")
 
 
 def add(client, name, text):
@@ -40,13 +33,34 @@ def membership_id(admin, email):
     return next(m["membership_id"] for m in admin.get("/admin/members").json()["members"] if m["email"] == email)
 
 
-def test_session_reports_owner_mode_and_member_can_upload(login_as):
+def test_member_can_upload_but_sees_no_tenant_wide_numbers(login_as):
     member = login_as("carol@example.com")
     info = member.get("/auth/session").json()
-    assert info["document_visibility"] == "owner"
+    assert "document_visibility" not in info
     assert "manage_documents" in info["permissions"]
     assert "view_analytics" not in info["permissions"] and "manage_users" not in info["permissions"]
-    assert member.get("/ingestion/metrics").status_code == 403
+    assert member.get("/index/stats").status_code == 403  # tenant-wide numbers stay admin-only
+    assert member.get("/ingestion/metrics").json()["jobs_total"] == 0  # pipeline totals: own jobs only
+
+
+def test_pipeline_metrics_cover_exactly_the_jobs_each_caller_can_see(two_members, client, login_as):
+    alice, bob, a, b = two_members
+    mine = alice.get("/ingestion/metrics").json()
+    listed = alice.get("/ingestion/jobs").json()
+    assert mine["jobs_total"] == listed["total"] == 1  # Bob's upload is not counted
+    assert mine["totals"]["documents_received"] == 1
+    detail = alice.get(f"/ingestion/jobs/{listed['jobs'][0]['id']}").json()
+    assert mine["totals"]["chunks_persisted"] == detail["metrics"]["chunks_persisted"] > 0
+    failed = upload(alice, ("empty.txt", b"   ", "text/plain"))
+    assert failed.status_code == 400  # no extractable text: a failed job of Alice's
+    mine = alice.get("/ingestion/metrics").json()
+    assert mine["jobs_total"] == 2 and mine["jobs_by_status"].get("failed") == 1
+    assert bob.get("/ingestion/metrics").json()["jobs_by_status"].get("failed") is None  # not Bob's failure
+
+    everyone = client.get("/ingestion/metrics").json()  # tenant admins: the whole workspace
+    assert everyone["jobs_total"] == client.get("/ingestion/jobs").json()["total"] == 3
+    manager = login_as("dana@example.com", "knowledge_manager", all_domains=True)
+    assert manager.get("/ingestion/metrics").json()["jobs_total"] == 3  # tenant-wide access
 
 
 def test_members_see_only_their_own_documents(two_members, client):

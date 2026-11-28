@@ -1,0 +1,8 @@
+Interface ID,Name,Source system,Target system,Protocol,Data classification,Owner team,External vendor
+INT-001,Order events,Order Service,Event Broker,Kafka over TLS,Internal,Platform Operations Team,None
+INT-002,Route requests,Route Optimization Engine,MapGrid Routing API,HTTPS REST,Internal,Platform Operations Team,MapGrid
+INT-003,Tracking ingest,Carrier telematics units,Shipment Tracking API,HTTPS REST,Personal data (vehicle and driver location),Platform Operations Team,None
+INT-004,Card payments,Billing Service,Payment Gateway,HTTPS REST with mutual TLS,Confidential (payment data),Revenue Systems Team,PayStream
+INT-005,Customer notifications,Notification Service,SendWave Messaging API,HTTPS REST,Personal data (contact details),Customer Success Team,SendWave
+INT-006,Single sign-on,Customer Portal,Identity Gateway,OpenID Connect,Confidential (credentials),Security Office,None
+INT-007,Invoice export,Billing Service,LedgerOne Accounting API,SFTP nightly batch,Confidential (financial data),Revenue Systems Team,LedgerOne

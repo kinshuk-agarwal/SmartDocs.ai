@@ -34,9 +34,18 @@ DEFAULT_TENANT_ID = "default"
 # Phase 0.1 character splitter, kept for compatibility.
 CHUNKING_MODES = ("parent_child", "flat")
 ANSWER_CONTEXT_MODES = ("parent", "child")
-# "owner": non-admins see only the documents they uploaded (plus explicit shares);
-# "domain": access follows knowledge-domain grants (see smartdocs_ai.access).
-DOCUMENT_VISIBILITY_MODES = ("owner", "domain")
+# "worker": uploads are queued and processed by `python -m smartdocs_ai.worker` (the normal setup;
+#           needs a Chroma server, CHROMA_HOST, because two processes cannot share an embedded index);
+# "inline": the API process runs the same worker code inside the request (one process, zero setup).
+INGESTION_MODES = ("worker", "inline")
+RETRIEVAL_STRATEGIES = ("adaptive", "semantic", "keyword", "hybrid")
+
+
+def default_ingestion_mode(chroma_host: str | None) -> str:
+    """INGESTION_MODE when it is not set: ``worker`` whenever a shared Chroma server is configured
+    (the setup a worker needs), else ``inline`` - with an embedded index no worker could run, and
+    uploads would stay queued forever. An explicit INGESTION_MODE always wins."""
+    return "worker" if chroma_host else "inline"
 
 
 def _resolve(path_value: str) -> Path:
@@ -143,13 +152,38 @@ class Settings:
     session_idle_minutes: int = 120
     session_cookie_name: str = "smartdocs_session"
     session_cookie_secure: bool = False  # set true behind HTTPS
+    self_signup: bool = True  # "Request access" on the sign-in page; accounts wait for admin approval
     login_max_failures: int = 5
     login_lockout_minutes: int = 5
     cors_origins: tuple[str, ...] = ()
     bootstrap_admin_email: str | None = None
     bootstrap_admin_password: str | None = None
-    # Who sees which documents (see DOCUMENT_VISIBILITY_MODES).
-    document_visibility: str = "owner"
+
+    # Chroma server (client/server mode). None = embedded PersistentClient at chroma_persist_dir.
+    chroma_host: str | None = None
+    chroma_port: int = 8001
+
+    # Background ingestion (see smartdocs_ai.worker).
+    ingestion_mode: str = "worker"  # from_env: "worker" with CHROMA_HOST, else "inline" (default_ingestion_mode)
+    ingestion_max_attempts: int = 3  # automatic attempts per job for transient failures
+    ingestion_retry_backoff_seconds: float = 30.0  # doubled after every failed attempt
+    # A claimed job's lease, renewed every third of it while the job is processed (LeaseKeeper); it only
+    # lapses when its worker dies, and then another worker takes the job over after at most this long.
+    worker_lease_seconds: int = 120
+    worker_poll_seconds: float = 2.0
+
+    # Retrieval: "adaptive" routes each query to keyword (BM25), semantic (dense) or hybrid (RRF)
+    # retrieval (smartdocs_ai.hybrid). The others force one strategy, for diagnosis and evaluation.
+    retrieval_strategy: str = "adaptive"
+    # Evidence check before answering (smartdocs_ai.orchestration): a question is answered "no
+    # sufficient evidence" when the retrieved passages contain fewer than this share of its key
+    # terms AND the nearest passage is farther than this cosine distance. Both must hold, so a
+    # paraphrase (far lexically, close in meaning) or a keyword match is still answered.
+    evidence_min_term_coverage: float = 0.34
+    evidence_max_distance: float = 0.65
+
+    # Retrieval evaluation datasets (see smartdocs_ai.eval_dataset): one directory per dataset.
+    eval_datasets_dir: Path = PROJECT_ROOT / "evaluation" / "datasets"
 
     @property
     def embedding_model_name(self) -> str:
@@ -159,6 +193,15 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        visibility = (os.getenv("DOCUMENT_VISIBILITY") or "").strip().lower()
+        if visibility not in ("", "owner"):
+            # Domain-based visibility let classification decide access; it was removed so that only
+            # explicit grants authorize. Fail loudly rather than silently change who sees what.
+            raise ValueError(
+                f"DOCUMENT_VISIBILITY={visibility!r} is no longer supported: document access comes only from "
+                "uploader ownership, explicit allow/deny permissions and the per-member 'access to all "
+                "documents' grant. Remove DOCUMENT_VISIBILITY from your environment."
+            )
         legacy_dir = os.getenv("VECTOR_PERSIST_DIR")
         if legacy_dir and _resolve(legacy_dir).exists():
             logger.warning(
@@ -208,12 +251,24 @@ class Settings:
             session_ttl_hours=_int_env("SESSION_TTL_HOURS", 12),
             session_idle_minutes=_int_env("SESSION_IDLE_MINUTES", 120),
             session_cookie_secure=_bool_env("SESSION_COOKIE_SECURE", False),
+            self_signup=_bool_env("SELF_SIGNUP", True),
             login_max_failures=_int_env("LOGIN_MAX_FAILURES", 5),
             login_lockout_minutes=_int_env("LOGIN_LOCKOUT_MINUTES", 5),
             cors_origins=tuple(o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()),
             bootstrap_admin_email=(os.getenv("BOOTSTRAP_ADMIN_EMAIL") or "").strip().lower() or None,
             bootstrap_admin_password=os.getenv("BOOTSTRAP_ADMIN_PASSWORD") or None,
-            document_visibility=_choice_env("DOCUMENT_VISIBILITY", "owner", DOCUMENT_VISIBILITY_MODES),
+            chroma_host=(os.getenv("CHROMA_HOST") or "").strip() or None,
+            chroma_port=_int_env("CHROMA_PORT", 8001),
+            ingestion_mode=_choice_env("INGESTION_MODE", default_ingestion_mode(
+                (os.getenv("CHROMA_HOST") or "").strip() or None), INGESTION_MODES),
+            ingestion_max_attempts=max(1, _int_env("INGESTION_MAX_ATTEMPTS", 3)),
+            ingestion_retry_backoff_seconds=float(os.getenv("INGESTION_RETRY_BACKOFF_SECONDS", "30")),
+            worker_lease_seconds=max(30, _int_env("WORKER_LEASE_SECONDS", 120)),
+            worker_poll_seconds=float(os.getenv("WORKER_POLL_SECONDS", "2")),
+            retrieval_strategy=_choice_env("RETRIEVAL_STRATEGY", "adaptive", RETRIEVAL_STRATEGIES),
+            evidence_min_term_coverage=float(os.getenv("EVIDENCE_MIN_TERM_COVERAGE", "0.34")),
+            evidence_max_distance=float(os.getenv("EVIDENCE_MAX_DISTANCE", "0.65")),
+            eval_datasets_dir=_resolve(os.getenv("EVAL_DATASETS_DIR", "evaluation/datasets")),
         ).validated()
 
     def validated(self) -> "Settings":

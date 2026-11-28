@@ -66,14 +66,14 @@ describe("Sign-in and route protection", () => {
     mockApi({ ...shellAs("member"), ...EMPTY_DOCS, "GET /taxonomy/domains": { body: { domains: [], max_depth: 5 } } });
     const { router } = renderRoute("/");
     await waitFor(() => expect(router.state.location.pathname).toBe("/ask")); // no analytics overview
-    const nav = within(screen.getByRole("navigation", { name: "Workspace" }));
+    const nav = within(screen.getByRole("navigation", { name: "Primary" }));
     expect(nav.getByRole("link", { name: "Ask" })).toBeInTheDocument();
     expect(nav.getByRole("link", { name: "History" })).toBeInTheDocument();
     expect(nav.getByRole("link", { name: "Documents" })).toBeInTheDocument();
-    for (const hidden of ["Overview", "Pipeline", "Index & Storage", "Taxonomy", "Members"]) {
+    for (const hidden of ["Overview", "Pipeline", "System health", "Taxonomy", "Members"]) {
       expect(nav.queryByRole("link", { name: hidden })).not.toBeInTheDocument();
     }
-    expect(screen.queryByText("Index health")).not.toBeInTheDocument();
+    expect(nav.queryByRole("button", { name: /More/ })).not.toBeInTheDocument(); // nothing else to offer a member
   });
 
   it("blocks admin pages for members even by direct URL", async () => {
@@ -93,14 +93,14 @@ describe("Sign-in and route protection", () => {
     expect(screen.queryByRole("menuitem", { name: /Delete/ })).not.toBeInTheDocument();
   });
 
-  it("owner mode: members upload and manage only their own documents", async () => {
+  it("members upload and manage only their own documents", async () => {
     const permissions = [...makeSession("member").permissions, "manage_documents", "view_ingestion"];
     const docs = [
       makeDoc({ id: "mine", filename: "mine.txt", owner_user_id: "u1", uploaded_by: "member@example.com" }),
       makeDoc({ id: "shared", filename: "shared.txt", owner_user_id: "u9", uploaded_by: "someone@example.com" }),
     ];
     mockApi({
-      ...shellAs("member", { document_visibility: "owner", permissions }),
+      ...shellAs("member", { permissions }),
       "GET /documents": { body: { documents: docs, total: 2, limit: 25, offset: 0 } },
       "GET /taxonomy/domains": { body: { domains: [], max_depth: 5 } },
       "GET /taxonomy/document-types": { body: { document_types: [] } },

@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, ArrowUpRight, CheckCircle2, Database, FileText, FileUp, MessageSquareText, ShieldCheck, Shapes, Workflow,
+  AlertTriangle, ArrowUpRight, CheckCircle2, Database, FileText, FileUp, ShieldCheck, Shapes, Workflow,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
@@ -30,12 +30,6 @@ export function OverviewPage() {
       <PageHeader
         title="Overview"
         description={system.data ? <>Workspace <span className="font-medium text-ink-secondary">{system.data.tenant_id}</span> · index <span className="font-mono text-[12.5px]">{system.data.collection}</span></> : "Your document workspace at a glance."}
-        actions={
-          <>
-            <Button variant="outline" asChild><Link to="/ask"><MessageSquareText /> Ask</Link></Button>
-            <Button asChild><Link to="/documents?upload=1"><FileUp /> Upload documents</Link></Button>
-          </>
-        }
       />
 
       {stats.isError && <Banner tone="bad" className="mb-6" title="Index statistics unavailable">{(stats.error as Error).message}</Banner>}
@@ -60,29 +54,10 @@ export function OverviewPage() {
             {s ? <StatusDistribution counts={docs} /> : <Skeleton className="h-24" />}
           </SectionCard>
           <RecentJobs />
-          <Topics />
         </div>
         <div className="min-w-0 space-y-6">
           <IndexHealth stats={s} loading={stats.isLoading} />
-          <SectionCard title="Pipeline throughput" description="Totals across finished jobs." actions={<Button variant="ghost" size="sm" asChild><Link to="/pipeline">Pipeline <ArrowUpRight className="size-3.5" /></Link></Button>}>
-            {metrics.isError ? <ErrorState compact error={metrics.error} onRetry={() => metrics.refetch()} /> : !m ? <Skeleton className="h-40" /> : (
-              <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
-                {([
-                  ["Chunks persisted", m.totals.chunks_persisted],
-                  ["Vectors verified", m.totals.vectors_verified],
-                  ["Embedding successes", m.totals.embedding_successes],
-                  ["Embedding failures", m.totals.embedding_failures],
-                  ["Characters extracted", m.totals.text_chars_extracted],
-                  ["Retries", m.retries_total],
-                ] as const).map(([label, value]) => (
-                  <div key={label}>
-                    <dt className="text-[12px] text-ink-muted">{label}</dt>
-                    <dd className={cn("mt-0.5 font-display text-[22px] leading-tight font-semibold tabular", label === "Embedding failures" && value ? "text-bad-ink" : "text-ink")}>{formatNumber(value)}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </SectionCard>
+          <Topics />
         </div>
       </div>
     </>
@@ -145,7 +120,7 @@ function IndexHealth({ stats, loading }: { stats?: IndexStats; loading: boolean 
     <SectionCard
       title="Index health"
       description="SQL records versus vectors in Chroma for this workspace."
-      actions={<Button variant="ghost" size="sm" asChild><Link to="/index">Details <ArrowUpRight className="size-3.5" /></Link></Button>}
+      actions={<Button variant="ghost" size="sm" asChild><Link to="/system?component=chroma">Details <ArrowUpRight className="size-3.5" /></Link></Button>}
     >
       {loading || !stats ? <Skeleton className="h-40" /> : (
         <>

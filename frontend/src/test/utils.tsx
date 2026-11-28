@@ -68,7 +68,7 @@ export const SYSTEM_INFO = {
   llm_provider: "ollama",
   llm_model: "llama3",
   chunking_strategy: "recursive_character:size=1000:overlap=100",
-  ingestion_mode: "synchronous",
+  ingestion_mode: "inline",
   limits: {
     max_upload_bytes: 1024,
     max_files_per_request: 3,
@@ -219,4 +219,5 @@ export const SHELL = {
   "GET /auth/session": { body: makeSession("tenant_admin") },
   "GET /system/info": { body: { ...SYSTEM_INFO, viewer: { ...SYSTEM_INFO.viewer, permissions: ALL_PERMISSIONS } } },
   "GET /index/stats": { body: INDEX_STATS },
+  "GET /conversations": { body: { conversations: [], total: 0, limit: 100, offset: 0 } },
 };

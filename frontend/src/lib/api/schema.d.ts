@@ -13,8 +13,54 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload Docs */
+        /**
+         * Upload Docs
+         * @description Upload and index files. The optional scope classifies *newly created* documents (source
+         *     ``upload``); new versions of existing documents keep their classification. The scope is
+         *     validated before anything is stored. Classification never affects who can read a document.
+         */
         post: operations["upload_docs_add_docs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Activity Members
+         * @description Every member of the workspace with what they did in the last ``days`` (tenant admins).
+         */
+        get: operations["activity_members_admin_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/activity/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Activity Timeline
+         * @description One member's actions, newest first: questions, sign-ins, uploads, document and admin changes.
+         *     Viewing it is recorded in the audit log.
+         */
+        get: operations["activity_timeline_admin_activity__user_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -60,6 +106,26 @@ export interface paths {
         patch: operations["update_member_admin_members__membership_id__patch"];
         trace?: never;
     };
+    "/admin/members/{membership_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Member
+         * @description Approve a pending access request with a role; the person can then sign in.
+         */
+        post: operations["approve_member_admin_members__membership_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/members/{membership_id}/password": {
         parameters: {
             query?: never;
@@ -80,7 +146,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/members/{membership_id}/scopes": {
+    "/admin/members/{membership_id}/reject": {
         parameters: {
             query?: never;
             header?: never;
@@ -88,12 +154,12 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        put?: never;
         /**
-         * Set Member Scopes
-         * @description Replace the knowledge domains (and optionally their subdomains) this member may read.
+         * Reject Member
+         * @description Decline a pending access request (the account is removed unless it belongs to another workspace).
          */
-        put: operations["set_member_scopes_admin_members__membership_id__scopes_put"];
-        post?: never;
+        post: operations["reject_member_admin_members__membership_id__reject_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -111,6 +177,9 @@ export interface paths {
          * Ask
          * @description Answer from the documents the signed-in user may read. Authorization is applied to the vector
          *     search, to SQL hydration and to section expansion; nothing else is ever retrieved or cited.
+         *     ``domain_id`` narrows *retrieval* to a knowledge domain; it never widens what may be read.
+         *     In a conversation, a follow-up ("tell me more", "summarize both documents", "who owns it?") is
+         *     understood from the earlier turns; the documents it may read are the same as for any question.
          */
         get: operations["ask_ask_get"];
         put?: never;
@@ -132,7 +201,8 @@ export interface paths {
         put?: never;
         /**
          * Login
-         * @description Sign in with e-mail and password. Sets an HttpOnly session cookie.
+         * @description Sign in with e-mail and password. Sets an HttpOnly session cookie. Also purges temporary
+         *     documents of sessions that have ended without a sign-out (expired or revoked).
          */
         post: operations["login_auth_login_post"];
         delete?: never;
@@ -152,7 +222,8 @@ export interface paths {
         put?: never;
         /**
          * Logout
-         * @description End the current session (idempotent).
+         * @description End the current session (idempotent) and purge its temporary documents: their stored files,
+         *     extracted text, chunks, graph evidence and vectors. Other sessions and users are not affected.
          */
         post: operations["logout_auth_logout_post"];
         delete?: never;
@@ -175,6 +246,27 @@ export interface paths {
          * @description Change the signed-in user's password; every other session of the user is ended.
          */
         post: operations["change_password_auth_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register
+         * @description Request an account. It stays pending, and cannot sign in, until a workspace admin approves it
+         *     (Members). The reply never says whether the e-mail already has an account.
+         */
+        post: operations["register_auth_register_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -233,6 +325,48 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Conversations
+         * @description The caller's own chat conversations in this workspace, most recently active first.
+         */
+        get: operations["list_conversations_conversations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Conversation */
+        get: operations["get_conversation_conversations__conversation_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Conversation
+         * @description Delete a conversation and its turns (they also leave the query history).
+         */
+        delete: operations["delete_conversation_conversations__conversation_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename Conversation */
+        patch: operations["rename_conversation_conversations__conversation_id__patch"];
         trace?: never;
     };
     "/documents": {
@@ -332,8 +466,8 @@ export interface paths {
          * Update Classification
          * @description Change a document's domains, document type, external ID, custom metadata or review flag.
          *
-         *     A scoped classifier can only assign domains it was granted; assignments to other domains are
-         *     kept as they are. Vector metadata is patched in place (no re-embedding).
+         *     Classifiers may classify any document they can read. Classification never changes who can read
+         *     the document. Vector metadata is patched in place (no re-embedding).
          */
         patch: operations["update_classification_documents__document_id__classification_patch"];
         trace?: never;
@@ -406,6 +540,69 @@ export interface paths {
         put?: never;
         /** Reindex Document */
         post: operations["reindex_document_documents__document_id__reindex_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Evaluations */
+        get: operations["list_evaluations_evaluations_get"];
+        put?: never;
+        /**
+         * Run Evaluation
+         * @description Run a dataset through the configured dense retrieval now and store the run. Corpus-mode
+         *     datasets retrieve only from their own documents (indexed on first use); live-mode datasets
+         *     retrieve from this workspace with the caller's document access.
+         */
+        post: operations["run_evaluation_evaluations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evaluations/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Evaluation Datasets
+         * @description Evaluation datasets available on the server, with their validation status.
+         */
+        get: operations["evaluation_datasets_evaluations_datasets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evaluations/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Evaluation
+         * @description A run with its aggregate metrics and every query's expected and retrieved passages.
+         */
+        get: operations["get_evaluation_evaluations__run_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -507,7 +704,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Ingestion Metrics */
+        /**
+         * Ingestion Metrics
+         * @description Pipeline totals over the jobs the caller may see: the whole workspace for tenant-wide access,
+         *     otherwise the caller's own jobs and jobs whose every document they can read.
+         */
         get: operations["ingestion_metrics_ingestion_metrics_get"];
         put?: never;
         post?: never;
@@ -580,6 +781,27 @@ export interface paths {
          * @description Configuration the UI needs (limits, models, index version). No paths, URLs or secrets.
          */
         get: operations["system_info_system_info_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/topology": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * System Topology
+         * @description Live health of every component (probes plus the last 24 h of recorded activity) and the
+         *     ingestion and query data flows between them. Read-only.
+         */
+        get: operations["system_topology_system_topology_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -765,6 +987,98 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccessRequest */
+        AccessRequest: {
+            /** Display Name */
+            display_name?: string | null;
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
+        };
+        /** AccessRequestReceived */
+        AccessRequestReceived: {
+            /** Message */
+            message: string;
+        };
+        /** ActivityEvent */
+        ActivityEvent: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Conversation Id */
+            conversation_id?: string | null;
+            /** Detail */
+            detail?: string | null;
+            /** Document Id */
+            document_id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "question" | "sign_in" | "sign_out" | "upload" | "document" | "admin" | "access";
+            /**
+             * Status
+             * @default ok
+             * @enum {string}
+             */
+            status: "ok" | "error";
+            /** Title */
+            title: string;
+        };
+        /** ActivityMember */
+        ActivityMember: {
+            /** Display Name */
+            display_name: string;
+            /** Document Changes */
+            document_changes: number;
+            /** Email */
+            email: string;
+            /** Failed Questions */
+            failed_questions: number;
+            /** Last Active At */
+            last_active_at: string | null;
+            /** Membership Id */
+            membership_id: string;
+            /** Questions */
+            questions: number;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "tenant_admin" | "knowledge_manager" | "member";
+            /** Sign Ins */
+            sign_ins: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "disabled" | "pending";
+            /** Uploads */
+            uploads: number;
+            /** User Id */
+            user_id: string;
+        };
+        /** ActivityMemberList */
+        ActivityMemberList: {
+            /** Days */
+            days: number;
+            /** Members */
+            members: components["schemas"]["ActivityMember"][];
+        };
+        /** ActivityTimeline */
+        ActivityTimeline: {
+            /** Events */
+            events: components["schemas"]["ActivityEvent"][];
+            member: components["schemas"]["ActivityMember"];
+            /**
+             * Next Before
+             * @description Pass as `before` for the next (older) page
+             */
+            next_before?: string | null;
+        };
         /** AskResponse */
         AskResponse: {
             /** Answer */
@@ -774,6 +1088,13 @@ export interface components {
              * @description Ranks of the source documents the answer cites, in order of first citation
              */
             citations?: number[];
+            /** @description Set when the question was too ambiguous to answer: what to clarify, with options */
+            clarification?: components["schemas"]["Clarification"] | null;
+            /**
+             * Conversation Id
+             * @description The chat conversation this answer belongs to
+             */
+            conversation_id?: string | null;
             /**
              * Document Ids
              * @description Documents the search was restricted to; empty means all readable documents
@@ -784,6 +1105,14 @@ export interface components {
              * @description Knowledge domain the search was restricted to
              */
             domain_id?: string | null;
+            /** @description Whether the retrieved passages were sufficient */
+            evidence?: components["schemas"]["EvidenceCheck"] | null;
+            /** @description Set when the question was read as a follow-up: what was searched for, and how */
+            follow_up?: components["schemas"]["FollowUpOut"] | null;
+            /** @description Knowledge-graph facts used for the answer (relationship / multi-entity questions) */
+            graph?: components["schemas"]["GraphEvidence"] | null;
+            /** @description How the question was understood (deterministic) */
+            intent?: components["schemas"]["QuestionIntent"] | null;
             knowledge_areas?: components["schemas"]["KnowledgeAreas"] | null;
             /** Query */
             query: string;
@@ -808,6 +1137,22 @@ export interface components {
         Body_upload_docs_add_docs_post: {
             /** Files */
             files: string[];
+            /**
+             * Primary Domain Id
+             * @description Top-level knowledge domain of the new documents; omit to upload them unclassified
+             */
+            primary_domain_id?: string | null;
+            /**
+             * Subdomain Id
+             * @description Optional subdomain of primary_domain_id (it implies its parent)
+             */
+            subdomain_id?: string | null;
+            /**
+             * Temporary
+             * @description Temporary upload: the new documents, their extracted text, chunks and vectors are purged when this sign-in session ends (sign-out, expiry or revocation)
+             * @default false
+             */
+            temporary: boolean;
         };
         /**
          * ChunkList
@@ -885,6 +1230,28 @@ export interface components {
             /** Token Estimator */
             token_estimator: string;
         };
+        /** Clarification */
+        Clarification: {
+            /** Options */
+            options?: components["schemas"]["ClarificationOption"][];
+            /** Question */
+            question: string;
+        };
+        /** ClarificationOption */
+        ClarificationOption: {
+            /**
+             * Document Ids
+             * @description Documents to restrict it to
+             */
+            document_ids?: string[];
+            /** Label */
+            label: string;
+            /**
+             * Query
+             * @description The question to ask instead
+             */
+            query: string;
+        };
         /** ClassificationDocumentType */
         ClassificationDocumentType: {
             /** Enabled */
@@ -926,7 +1293,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "manual" | "api" | "import" | "rule";
+            source: "manual" | "api" | "import" | "rule" | "upload";
             /**
              * Updated At
              * Format: date-time
@@ -1039,6 +1406,133 @@ export interface components {
             /** Clusters */
             clusters: components["schemas"]["Cluster"][];
         };
+        /** ConversationDetail */
+        ConversationDetail: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Turn Count */
+            turn_count: number;
+            /**
+             * Turns
+             * @description Oldest first. Passages are re-read from the live index with the reader's current access; deleted ones are marked unavailable.
+             */
+            turns: components["schemas"]["ConversationTurn"][];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ConversationList */
+        ConversationList: {
+            /** Conversations */
+            conversations: components["schemas"]["ConversationOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** ConversationOut */
+        ConversationOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Turn Count */
+            turn_count: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ConversationTurn */
+        ConversationTurn: {
+            /** Answer */
+            answer: string;
+            /**
+             * Asked At
+             * Format: date-time
+             */
+            asked_at: string;
+            /**
+             * Citations
+             * @description Ranks of the source documents the answer cites, in order of first citation
+             */
+            citations?: number[];
+            /** @description Set when the question was too ambiguous to answer: what to clarify, with options */
+            clarification?: components["schemas"]["Clarification"] | null;
+            /**
+             * Conversation Id
+             * @description The chat conversation this answer belongs to
+             */
+            conversation_id?: string | null;
+            /**
+             * Document Ids
+             * @description Documents the search was restricted to; empty means all readable documents
+             */
+            document_ids?: string[];
+            /**
+             * Domain Id
+             * @description Knowledge domain the search was restricted to
+             */
+            domain_id?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** @description Whether the retrieved passages were sufficient */
+            evidence?: components["schemas"]["EvidenceCheck"] | null;
+            /** @description Set when the question was read as a follow-up: what was searched for, and how */
+            follow_up?: components["schemas"]["FollowUpOut"] | null;
+            /** @description Knowledge-graph facts used for the answer (relationship / multi-entity questions) */
+            graph?: components["schemas"]["GraphEvidence"] | null;
+            /** @description How the question was understood (deterministic) */
+            intent?: components["schemas"]["QuestionIntent"] | null;
+            /** K */
+            k: number;
+            knowledge_areas?: components["schemas"]["KnowledgeAreas"] | null;
+            /** Query */
+            query: string;
+            /**
+             * Query Id
+             * @description ID of this question in the query history
+             */
+            query_id?: string | null;
+            /** Source Documents */
+            source_documents: components["schemas"]["SourceDocument"][];
+            /** Sources */
+            sources: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "error";
+            /**
+             * Trace
+             * @description Retrieval and generation timings and counts
+             */
+            trace?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ConversationUpdate */
+        ConversationUpdate: {
+            /** Title */
+            title: string;
+        };
         /** DeleteResponse */
         DeleteResponse: {
             /** Chunks Removed */
@@ -1065,15 +1559,13 @@ export interface components {
             email: string;
             /** Membership Id */
             membership_id: string;
-            /** Missing Domains */
-            missing_domains: components["schemas"]["DomainName"][];
             /** Override */
             override: ("allow" | "deny") | null;
             /**
              * Reason
              * @enum {string}
              */
-            reason: "tenant_admin" | "all_domains" | "allowed_override" | "denied_override" | "domains" | "missing_domains" | "unclassified" | "owner" | "not_owner";
+            reason: "tenant_admin" | "owner" | "denied_override" | "all_domains" | "allowed_override" | "not_shared";
             /**
              * Role
              * @enum {string}
@@ -1093,7 +1585,7 @@ export interface components {
             members: components["schemas"]["DocumentAccessEntry"][];
             /**
              * Policy
-             * @description How multi-domain documents are evaluated
+             * @description How document access is decided
              */
             policy: string;
         };
@@ -1153,6 +1645,12 @@ export interface components {
             owner_user_id?: string | null;
             /** Status */
             status: string;
+            /**
+             * Temporary
+             * @description Temporary upload: purged when the uploader's session ends
+             * @default false
+             */
+            temporary: boolean;
             /** Tenant Id */
             tenant_id: string;
             /**
@@ -1253,6 +1751,12 @@ export interface components {
             owner_user_id?: string | null;
             /** Status */
             status: string;
+            /**
+             * Temporary
+             * @description Temporary upload: purged when the uploader's session ends
+             * @default false
+             */
+            temporary: boolean;
             /** Tenant Id */
             tenant_id: string;
             /**
@@ -1396,13 +1900,6 @@ export interface components {
             domains: components["schemas"]["DomainOut"][];
             /** Max Depth */
             max_depth: number;
-        };
-        /** DomainName */
-        DomainName: {
-            /** Domain Id */
-            domain_id: string;
-            /** Name */
-            name: string;
         };
         /** DomainOut */
         DomainOut: {
@@ -1555,6 +2052,365 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** EvalDatasetInfo */
+        EvalDatasetInfo: {
+            /** Categories */
+            categories?: {
+                [key: string]: number;
+            } | null;
+            /** Corpus Documents */
+            corpus_documents?: number | null;
+            /** Description */
+            description?: string | null;
+            /**
+             * Error
+             * @description Why the dataset cannot be used (when not valid)
+             */
+            error?: string | null;
+            /** Labels Verified */
+            labels_verified?: boolean | null;
+            /**
+             * Mode
+             * @description corpus: brings its own documents (evaluation tenant); live: runs on this workspace
+             */
+            mode?: ("corpus" | "live") | null;
+            /** Name */
+            name: string;
+            /** Purpose */
+            purpose?: ("smoke_test" | "benchmark") | null;
+            /** Query Count */
+            query_count?: number | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Unverified Queries */
+            unverified_queries?: number | null;
+            /** Valid */
+            valid: boolean;
+            /** Version */
+            version?: string | null;
+        };
+        /** EvalDatasetList */
+        EvalDatasetList: {
+            /** Datasets */
+            datasets: components["schemas"]["EvalDatasetInfo"][];
+        };
+        /** EvaluationQueryOut */
+        EvaluationQueryOut: {
+            /** Category */
+            category: string;
+            /** Error */
+            error: string | null;
+            /** Expected */
+            expected: components["schemas"]["ExpectedPassage"][];
+            /** First Relevant Rank */
+            first_relevant_rank: number | null;
+            /** Latency Ms */
+            latency_ms: number | null;
+            /** Metrics */
+            metrics: {
+                [key: string]: number | null;
+            };
+            /** Query */
+            query: string;
+            /** Query Id */
+            query_id: string;
+            /** Retrieved */
+            retrieved: components["schemas"]["RetrievedPassage"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scored" | "unanswerable" | "invalid_labels";
+            /** Top Distance */
+            top_distance: number | null;
+        };
+        /** EvaluationRunDetail */
+        EvaluationRunDetail: {
+            /** Actor */
+            actor: string;
+            /** Collection Name */
+            collection_name: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Dataset Purpose
+             * @enum {string}
+             */
+            dataset_purpose: "smoke_test" | "benchmark";
+            /** Dataset Sha256 */
+            dataset_sha256: string;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Embedding Model */
+            embedding_model: string;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string;
+            /** Index Version */
+            index_version: string;
+            /** Invalid Query Count */
+            invalid_query_count: number;
+            /** Labels Verified */
+            labels_verified: boolean;
+            /**
+             * Metrics
+             * @description overall, by_category, unanswerable (top distances), answerable_top_distance, missed_queries
+             */
+            metrics?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "corpus" | "live";
+            /**
+             * Overall
+             * @description Aggregate metrics over scored queries
+             */
+            overall?: {
+                [key: string]: components["schemas"]["MetricValue"];
+            } | null;
+            /**
+             * Preliminary
+             * @description Smoke-test dataset or unverified labels: not a meaningful baseline
+             */
+            preliminary: boolean;
+            /** Query Count */
+            query_count: number;
+            /** Results */
+            results: components["schemas"]["EvaluationQueryOut"][];
+            /** Retrieval Config */
+            retrieval_config: {
+                [key: string]: unknown;
+            };
+            /** Scored Query Count */
+            scored_query_count: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "succeeded" | "failed";
+        };
+        /** EvaluationRunList */
+        EvaluationRunList: {
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Runs */
+            runs: components["schemas"]["EvaluationRunSummary"][];
+            /** Total */
+            total: number;
+        };
+        /** EvaluationRunRequest */
+        EvaluationRunRequest: {
+            /**
+             * Allow Unverified
+             * @description Run even if some relevance labels are not verified (the run is marked preliminary)
+             * @default false
+             */
+            allow_unverified: boolean;
+            /** Dataset */
+            dataset: string;
+        };
+        /** EvaluationRunSummary */
+        EvaluationRunSummary: {
+            /** Actor */
+            actor: string;
+            /** Collection Name */
+            collection_name: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Dataset Purpose
+             * @enum {string}
+             */
+            dataset_purpose: "smoke_test" | "benchmark";
+            /** Dataset Sha256 */
+            dataset_sha256: string;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Embedding Model */
+            embedding_model: string;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string;
+            /** Index Version */
+            index_version: string;
+            /** Invalid Query Count */
+            invalid_query_count: number;
+            /** Labels Verified */
+            labels_verified: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "corpus" | "live";
+            /**
+             * Overall
+             * @description Aggregate metrics over scored queries
+             */
+            overall?: {
+                [key: string]: components["schemas"]["MetricValue"];
+            } | null;
+            /**
+             * Preliminary
+             * @description Smoke-test dataset or unverified labels: not a meaningful baseline
+             */
+            preliminary: boolean;
+            /** Query Count */
+            query_count: number;
+            /** Retrieval Config */
+            retrieval_config: {
+                [key: string]: unknown;
+            };
+            /** Scored Query Count */
+            scored_query_count: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "succeeded" | "failed";
+        };
+        /** EvidenceCheck */
+        EvidenceCheck: {
+            /** Identifiers Found */
+            identifiers_found?: string[] | null;
+            /**
+             * Missing Subjects
+             * @description Compared or related subjects without evidence
+             */
+            missing_subjects?: string[] | null;
+            /** Reason */
+            reason: string;
+            /** Sufficient */
+            sufficient: boolean;
+            /**
+             * Term Coverage
+             * @description Share of the question's key terms found in the passages
+             */
+            term_coverage?: number | null;
+            /** Top Distance */
+            top_distance?: number | null;
+        };
+        /** ExpectedPassage */
+        ExpectedPassage: {
+            /** Document */
+            document: string;
+            /**
+             * Found At Rank
+             * @description Rank at which it was first retrieved (None: not in the top 10)
+             */
+            found_at_rank: number | null;
+            /**
+             * Grade
+             * @description 3 directly answers, 2 relevant, 1 partially relevant
+             */
+            grade: number;
+            /** Key */
+            key: string;
+            /**
+             * Matching Chunk Ids
+             * @description Chunks of the document containing the quote
+             */
+            matching_chunk_ids: string[];
+            /** Note */
+            note?: string | null;
+            /** Quote */
+            quote: string;
+        };
+        /** FollowUpOut */
+        FollowUpOut: {
+            /**
+             * Document Ids
+             * @description Documents carried over from the previous answer
+             */
+            document_ids?: string[];
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "rule" | "llm";
+            /** Reason */
+            reason: string;
+            /**
+             * Resolved Query
+             * @description What was searched for
+             */
+            resolved_query: string;
+            /**
+             * Style
+             * @description Answer length / detail instruction taken from the question
+             */
+            style?: string | null;
+        };
+        /** GraphEvidence */
+        GraphEvidence: {
+            /**
+             * Entities
+             * @description Entities the question names
+             */
+            entities?: {
+                [key: string]: unknown;
+            }[];
+            /** Facts */
+            facts?: components["schemas"]["GraphFactOut"][];
+            /**
+             * Paths
+             * @description Entity paths connecting them
+             */
+            paths?: string[][];
+            /** Reason */
+            reason: string;
+            /** Used */
+            used: boolean;
+        };
+        /** GraphFactOut */
+        GraphFactOut: {
+            /** Chunk Id */
+            chunk_id: string;
+            /** Document Id */
+            document_id: string;
+            /** Filename */
+            filename: string;
+            /** Page */
+            page?: number | null;
+            /**
+             * Relation
+             * @enum {string}
+             */
+            relation: "depends_on" | "integrates_with" | "manages" | "uses" | "belongs_to" | "triggers";
+            /**
+             * Sentence
+             * @description The sentence in the document that states this relation
+             */
+            sentence: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1617,6 +2473,12 @@ export interface components {
         /** JobDetail */
         JobDetail: {
             /**
+             * Attempts
+             * @description Processing attempts so far (automatic retries included)
+             * @default 0
+             */
+            attempts: number;
+            /**
              * Created At
              * Format: date-time
              */
@@ -1633,7 +2495,17 @@ export interface components {
             items: components["schemas"]["JobItemOut"][];
             /** Job Type */
             job_type: string;
+            /**
+             * Max Attempts
+             * @default 3
+             */
+            max_attempts: number;
             metrics: components["schemas"]["JobMetrics"];
+            /**
+             * Next Attempt At
+             * @description Queued for an automatic retry not before this
+             */
+            next_attempt_at?: string | null;
             /** Parent Job Id */
             parent_job_id: string | null;
             /** Retry Count */
@@ -1647,6 +2519,11 @@ export interface components {
         };
         /** JobItemOut */
         JobItemOut: {
+            /**
+             * Current Stage
+             * @description Stage being processed right now (running items)
+             */
+            current_stage?: string | null;
             /** Document Id */
             document_id: string | null;
             /** Document Version Id */
@@ -1731,9 +2608,15 @@ export interface components {
          * JobStatus
          * @enum {string}
          */
-        JobStatus: "running" | "succeeded" | "partially_failed" | "failed" | "interrupted";
+        JobStatus: "receiving" | "queued" | "running" | "succeeded" | "partially_failed" | "failed" | "interrupted";
         /** JobSummary */
         JobSummary: {
+            /**
+             * Attempts
+             * @description Processing attempts so far (automatic retries included)
+             * @default 0
+             */
+            attempts: number;
             /**
              * Created At
              * Format: date-time
@@ -1749,6 +2632,16 @@ export interface components {
             id: string;
             /** Job Type */
             job_type: string;
+            /**
+             * Max Attempts
+             * @default 3
+             */
+            max_attempts: number;
+            /**
+             * Next Attempt At
+             * @description Queued for an automatic retry not before this
+             */
+            next_attempt_at?: string | null;
             /** Parent Job Id */
             parent_job_id: string | null;
             /** Retry Count */
@@ -1806,6 +2699,20 @@ export interface components {
              */
             tenant_id?: string | null;
         };
+        /** MemberApproval */
+        MemberApproval: {
+            /**
+             * All Domains
+             * @default false
+             */
+            all_domains: boolean;
+            /**
+             * Role
+             * @default member
+             * @enum {string}
+             */
+            role: "tenant_admin" | "knowledge_manager" | "member";
+        };
         /** MemberCreate */
         MemberCreate: {
             /**
@@ -1836,7 +2743,10 @@ export interface components {
         };
         /** MemberOut */
         MemberOut: {
-            /** All Domains */
+            /**
+             * All Domains
+             * @description Explicit grant: may read every document of the workspace
+             */
             all_domains: boolean;
             /**
              * Created At
@@ -1856,13 +2766,12 @@ export interface components {
              * @enum {string}
              */
             role: "tenant_admin" | "knowledge_manager" | "member";
-            /** Scopes */
-            scopes: components["schemas"]["ScopeOut"][];
             /**
              * Status
+             * @description pending: an access request awaiting approval
              * @enum {string}
              */
-            status: "active" | "disabled";
+            status: "active" | "disabled" | "pending";
             /** User Id */
             user_id: string;
         };
@@ -1994,6 +2903,19 @@ export interface components {
             updated_by: string;
             /** Value */
             value: unknown;
+        };
+        /** MetricValue */
+        MetricValue: {
+            /**
+             * Mean
+             * @description Mean over the queries where the metric is defined
+             */
+            mean: number | null;
+            /**
+             * N
+             * @description Number of queries the mean is over
+             */
+            n: number;
         };
         /**
          * ParentChunkList
@@ -2167,42 +3089,94 @@ export interface components {
              */
             status: "ok" | "error";
         };
-        /** ScopeIn */
-        ScopeIn: {
-            /** Domain Id */
-            domain_id: string;
+        /** QuestionIntent */
+        QuestionIntent: {
+            /** Documents */
+            documents?: {
+                [key: string]: string;
+            }[];
+            /** Identifiers */
+            identifiers?: string[];
+            /** Reason */
+            reason: string;
+            /** Subjects */
+            subjects?: string[];
             /**
-             * Include Subdomains
-             * @default true
+             * Type
+             * @description blocked: refused before retrieval as an attempt to override the rules or extract the prompt
+             * @enum {string}
              */
-            include_subdomains: boolean;
+            type: "factual" | "identifier" | "summary" | "comparison" | "relationship" | "ambiguous" | "blocked";
         };
-        /** ScopeOut */
-        ScopeOut: {
-            /** Domain Id */
-            domain_id: string;
-            /** Include Subdomains */
-            include_subdomains: boolean;
-            /** Name */
-            name: string;
-            /** Path */
-            path: string[];
+        /** RetrievedPassage */
+        RetrievedPassage: {
+            /** Chunk Id */
+            chunk_id: string;
+            /** Distance */
+            distance: number;
+            /**
+             * Document
+             * @description Corpus key (corpus mode) or filename
+             */
+            document: string;
+            /** Document Id */
+            document_id: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Grade
+             * @description Best grade of the expected passages this chunk contains; 0 = not relevant
+             */
+            grade: number;
+            /** Judgments */
+            judgments: string[];
+            /** Page */
+            page?: number | null;
+            /** Rank */
+            rank: number;
+            /**
+             * Retrieval
+             * @description Strategy used for the query and this passage's dense / keyword rank
+             */
+            retrieval?: {
+                [key: string]: unknown;
+            } | null;
+            /** Section Title */
+            section_title?: string | null;
+            /**
+             * Text
+             * @description Snapshot of the chunk text when the run executed
+             */
+            text: string;
+            /** Truncated */
+            truncated: boolean;
         };
-        /** ScopesUpdate */
-        ScopesUpdate: {
-            /** Scopes */
-            scopes: components["schemas"]["ScopeIn"][];
+        /**
+         * ServiceTopology
+         * @description Runtime health of every component and the data flows between them (smartdocs_ai.health).
+         */
+        ServiceTopology: {
+            /** Edges */
+            edges: components["schemas"]["TopologyEdge"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Nodes */
+            nodes: components["schemas"]["TopologyNode"][];
+            /** Refresh Seconds */
+            refresh_seconds: number;
+            /** Window Hours */
+            window_hours: number;
         };
         /** SessionInfo */
         SessionInfo: {
-            /** All Domains */
-            all_domains: boolean;
             /**
-             * Document Visibility
-             * @default owner
-             * @enum {string}
+             * All Domains
+             * @description Explicit grant: may read every document of the workspace
              */
-            document_visibility: "owner" | "domain";
+            all_domains: boolean;
             /**
              * Expires At
              * Format: date-time
@@ -2321,9 +3295,10 @@ export interface components {
             index_version: string;
             /**
              * Ingestion Mode
-             * @description 'synchronous': uploads and reindexing finish within the request
+             * @description 'worker': uploads are queued and processed by a background worker; 'inline': the request processes them before returning
+             * @enum {string}
              */
-            ingestion_mode: string;
+            ingestion_mode: "worker" | "inline";
             limits: components["schemas"]["SystemLimits"];
             /** Llm Model */
             llm_model: string;
@@ -2371,8 +3346,80 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** TopologyCheck */
+        TopologyCheck: {
+            /** Label */
+            label: string;
+            /** Status */
+            status?: ("ok" | "degraded" | "down" | "idle" | "inactive") | null;
+            /** Value */
+            value: string;
+        };
+        /** TopologyEdge */
+        TopologyEdge: {
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Note */
+            note?: string | null;
+            /**
+             * Pipeline
+             * @enum {string}
+             */
+            pipeline: "ingestion" | "query";
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /**
+             * Traffic
+             * @description Flows observed over this connection in the window
+             */
+            traffic: number;
+        };
+        /** TopologyError */
+        TopologyError: {
+            /** At */
+            at?: string | null;
+            /** Message */
+            message: string;
+            /** Source */
+            source: string;
+        };
+        /** TopologyNode */
+        TopologyNode: {
+            /** Checks */
+            checks: components["schemas"]["TopologyCheck"][];
+            /** Errors */
+            errors: components["schemas"]["TopologyError"][];
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Optional */
+            optional: boolean;
+            /** Pipelines */
+            pipelines: ("ingestion" | "query")[];
+            /** Role */
+            role: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "down" | "idle" | "inactive";
+            /** Summary */
+            summary: string;
+        };
         /** UploadItem */
         UploadItem: {
+            /**
+             * Classification
+             * @description Only when a scope was requested: 'applied' (new document classified with it), 'kept_existing' (new version of an existing document; its classification is unchanged), 'not_applied' (duplicate, or no document was created)
+             */
+            classification?: ("applied" | "kept_existing" | "not_applied") | null;
             /** Document Id */
             document_id: string | null;
             /** Document Version Id */
@@ -2400,6 +3447,11 @@ export interface components {
             job_id: string;
             /** Job Status */
             job_status: string;
+            /**
+             * Scope Domain Id
+             * @description The domain new documents were classified under (the subdomain if one was chosen)
+             */
+            scope_domain_id?: string | null;
             /**
              * Uploaded
              * @description Filenames accepted (indexed, or detected as duplicates)
@@ -2596,6 +3648,137 @@ export interface operations {
             };
             /** @description Embedding provider, LLM provider or vector index failure */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    activity_members_admin_activity_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityMemberList"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    activity_timeline_admin_activity__user_id__get: {
+        parameters: {
+            query?: {
+                /** @description Only events before this time (paging) */
+                before?: string | null;
+                limit?: number;
+                /** @description Only these kinds: question, sign_in, sign_out, upload, document, admin, access */
+                kind?: string[] | null;
+            };
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityTimeline"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Resource not found (or not visible to the signed-in user) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2893,6 +4076,86 @@ export interface operations {
             };
         };
     };
+    approve_member_admin_members__membership_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberApproval"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Resource not found (or not visible to the signed-in user) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflicts with the resource's current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     reset_member_password_admin_members__membership_id__password_post: {
         parameters: {
             query?: never;
@@ -2980,7 +4243,7 @@ export interface operations {
             };
         };
     };
-    set_member_scopes_admin_members__membership_id__scopes_put: {
+    reject_member_admin_members__membership_id__reject_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -2989,29 +4252,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ScopesUpdate"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["MemberOut"];
-                };
-            };
-            /** @description Invalid request or rejected upload */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
+                content?: never;
             };
             /** @description Not signed in, or the session expired or was revoked */
             401: {
@@ -3040,13 +4288,22 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Request validation failed */
+            /** @description Conflicts with the resource's current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Internal server error (details are logged server-side, never returned) */
@@ -3069,6 +4326,10 @@ export interface operations {
                 document_id?: string[] | null;
                 /** @description Only search documents in this knowledge domain (and its subdomains) */
                 domain_id?: string | null;
+                /** @description Continue this chat conversation (follow-ups use its earlier turns) */
+                conversation_id?: string | null;
+                /** @description Start a new chat conversation with this question */
+                new_conversation?: boolean;
             };
             header?: never;
             path?: never;
@@ -3322,6 +4583,66 @@ export interface operations {
             };
         };
     };
+    register_auth_register_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestReceived"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Too many failed sign-in attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     current_session_auth_session_get: {
         parameters: {
             query?: never;
@@ -3461,6 +4782,268 @@ export interface operations {
             };
             /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_conversations_conversations_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationList"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_conversation_conversations__conversation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationDetail"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Resource not found (or not visible to the signed-in user) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_conversation_conversations__conversation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Resource not found (or not visible to the signed-in user) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rename_conversation_conversations__conversation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationOut"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Resource not found (or not visible to the signed-in user) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4380,6 +5963,266 @@ export interface operations {
             };
         };
     };
+    list_evaluations_evaluations_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationRunList"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    run_evaluation_evaluations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluationRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationRunDetail"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Resource not found (or not visible to the signed-in user) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflicts with the resource's current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Embedding provider, LLM provider or vector index failure */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    evaluation_datasets_evaluations_datasets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalDatasetList"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_evaluation_evaluations__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationRunDetail"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Resource not found (or not visible to the signed-in user) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     health_health_get: {
         parameters: {
             query?: never;
@@ -4911,6 +6754,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
+                };
+            };
+            /** @description Not signed in, or the session expired or was revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The signed-in role is not allowed to do this (or the CSRF header is missing) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal server error (details are logged server-side, never returned) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    system_topology_system_topology_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceTopology"];
                 };
             };
             /** @description Not signed in, or the session expired or was revoked */

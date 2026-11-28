@@ -1,0 +1,735 @@
+{
+  "format": 1,
+  "name": "domain-pack",
+  "version": "1.0.0",
+  "purpose": "smoke_test",
+  "description": "Test pack: 8 fictional Northbeam Logistics documents, two per knowledge domain (architectural, operational, security & compliance, business), with single-domain, cross-domain (2, 3 and 4 domains), GraphRAG multi-hop and unanswerable questions. A functional test, not a benchmark.",
+  "corpus": [
+    {
+      "key": "arch-platform",
+      "path": "corpus/ARCH-01_Platform_Architecture.md",
+      "sha256": "15ef87eaff1ecc069ebc429f1d61c7a49940174ef5a4ae46cf7974a3a3bdbc0e"
+    },
+    {
+      "key": "arch-integrations",
+      "path": "corpus/ARCH-02_Integration_Catalog.csv",
+      "sha256": "ca2d5d99518b47d333460feb00a49c44434f70ea6860012718c38740dda04e7a"
+    },
+    {
+      "key": "ops-incidents",
+      "path": "corpus/OPS-01_Incident_Response_Runbook.md",
+      "sha256": "3c3bcee5216f180c8c0646cbaf49b24ed83dddbc2331bbcd48bae21115802b7d"
+    },
+    {
+      "key": "ops-change",
+      "path": "corpus/OPS-02_Change_and_Release_Procedure.txt",
+      "sha256": "d75c2ab756f58946a87fc3e1790b87116ece1545ced5ea23247f3d9a1860be3f"
+    },
+    {
+      "key": "sec-access",
+      "path": "corpus/SEC-01_Access_Control_Policy.pdf",
+      "sha256": "9c7f798139c6424f19c55814281346dffb990bc9bcf00183f18b25992d600726"
+    },
+    {
+      "key": "sec-privacy",
+      "path": "corpus/SEC-02_Data_Retention_and_Privacy_Standard.md",
+      "sha256": "1bfae8db8c048816d62c30653e0a048a46747172eb7f916202738eabd0ac4f59"
+    },
+    {
+      "key": "bus-sla",
+      "path": "corpus/BUS-01_Service_Level_Agreements.md",
+      "sha256": "e6fb2eeb31586f8dbb81634a4283ac24e2207040fb82267924b383724ae4463f"
+    },
+    {
+      "key": "bus-ownership",
+      "path": "corpus/BUS-02_Business_Ownership_and_Objectives.md",
+      "sha256": "3c988ba03fe99f6a635ee16d4d8134e6e4da1ab5118e38d68a50cc2f46d854bb"
+    }
+  ],
+  "queries": [
+    {
+      "id": "arch-01",
+      "category": "factual",
+      "query": "Which database does the Order Service use, and what is its recovery point objective?",
+      "relevant": [
+        {
+          "document": "arch-platform",
+          "quote": "The Order Service stores orders in the Orders Database.",
+          "grade": 3
+        },
+        {
+          "document": "arch-platform",
+          "quote": "Its recovery point objective (RPO) is 5 minutes.",
+          "grade": 3
+        }
+      ],
+      "notes": "Architectural. Expected: The Orders Database, a PostgreSQL 16 cluster (one primary, two synchronous replicas); RPO 5 minutes. Tests: Factual lookup within one document.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "arch-02",
+      "category": "identifier",
+      "query": "What did ADR-014 decide, and why?",
+      "relevant": [
+        {
+          "document": "arch-platform",
+          "quote": "adopted an event-driven design: services exchange order events through the Event Broker",
+          "grade": 3
+        },
+        {
+          "document": "arch-platform",
+          "quote": "caused cascading timeouts during the 2024 peak season",
+          "grade": 3
+        }
+      ],
+      "notes": "Architectural. Expected: An event-driven design: services exchange order events through the Event Broker instead of synchronous calls, because synchronous calls between the Order Service and the Route Optimization Engine caused cascading timeouts in the 2024 peak season. Tests: Identifier routing (BM25) for a decision-record ID.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "arch-03",
+      "category": "identifier",
+      "query": "What is interface INT-004, who owns it and which vendor provides it?",
+      "relevant": [
+        {
+          "document": "arch-integrations",
+          "quote": "Interface ID: INT-004",
+          "grade": 3
+        }
+      ],
+      "notes": "Architectural. Expected: Card payments from the Billing Service to the Payment Gateway over HTTPS REST with mutual TLS; owned by the Revenue Systems Team; vendor PayStream. Tests: Identifier lookup in a CSV row (row citation).",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "arch-04",
+      "category": "factual",
+      "query": "Does the Shipment Tracking API depend on the Billing Service?",
+      "relevant": [
+        {
+          "document": "arch-platform",
+          "quote": "The Shipment Tracking API does not depend on the Billing Service.",
+          "grade": 3
+        }
+      ],
+      "notes": "Architectural. Expected: No. The architecture states explicitly that the Shipment Tracking API does not depend on the Billing Service. Tests: Negated statement: must answer 'no', and GraphRAG must not invent a relation.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "arch-05",
+      "category": "factual",
+      "query": "How often does the Route Optimization Engine recalculate routes?",
+      "relevant": [
+        {
+          "document": "arch-platform",
+          "quote": "It recalculates every active route every 15 minutes",
+          "grade": 3
+        }
+      ],
+      "notes": "Architectural. Expected: Every 15 minutes, using live traffic data from the MapGrid Routing API. Tests: Factual lookup.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "ops-01",
+      "category": "factual",
+      "query": "How quickly must a SEV1 incident be acknowledged?",
+      "relevant": [
+        {
+          "document": "ops-incidents",
+          "quote": "A SEV1 incident must be acknowledged by the on-call engineer within 10 minutes.",
+          "grade": 3
+        }
+      ],
+      "notes": "Operational. Expected: Within 10 minutes by the on-call engineer (SEV2: 30 minutes; SEV3: next business day). Tests: Factual lookup.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "ops-02",
+      "category": "factual",
+      "query": "What happens to new orders if the Event Broker is unavailable?",
+      "relevant": [
+        {
+          "document": "ops-incidents",
+          "quote": "the Order Service buffers new orders in its outbox table for up to 30 minutes",
+          "grade": 3
+        },
+        {
+          "document": "ops-incidents",
+          "quote": "switches the Customer Portal to read-only mode",
+          "grade": 2
+        }
+      ],
+      "notes": "Operational. Expected: The Order Service buffers new orders in its outbox table for up to 30 minutes; after that the Incident Commander switches the Customer Portal to read-only mode. Tests: Factual lookup across two adjacent paragraphs.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "ops-03",
+      "category": "factual",
+      "query": "When does the Change Advisory Board meet, and how far ahead must a normal change be submitted?",
+      "relevant": [
+        {
+          "document": "ops-change",
+          "quote": "The Change Advisory Board meets every Tuesday at 14:00 UTC.",
+          "grade": 3
+        },
+        {
+          "document": "ops-change",
+          "quote": "submitted at least 3 business days before the planned release window",
+          "grade": 3
+        }
+      ],
+      "notes": "Operational. Expected: Every Tuesday at 14:00 UTC; normal changes at least 3 business days before the release window. Tests: Factual lookup in a TXT document.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "ops-04",
+      "category": "multi_section",
+      "query": "Summarize the Incident Response Runbook.",
+      "relevant": [
+        {
+          "document": "ops-incidents",
+          "quote": "SEV1: the Customer Portal or the Shipment Tracking API is unavailable for all customers",
+          "grade": 2
+        },
+        {
+          "document": "ops-incidents",
+          "quote": "A postmortem is required for every SEV1 and SEV2 incident within 5 business days.",
+          "grade": 2
+        }
+      ],
+      "notes": "Operational. Expected: Severity levels SEV1-3, acknowledgement targets (10/30 min), roles (on-call engineer, Incident Commander), service procedures (Event Broker outage, payment failures), recovery targets (RTO 4 h, RPO 5 min), break-glass access, postmortems within 5 business days. Tests: Summary intent: whole-document overview instead of top-k passages.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "ops-05",
+      "category": "identifier",
+      "query": "What is the format of a change record identifier?",
+      "relevant": [
+        {
+          "document": "ops-change",
+          "quote": "Every change record has an identifier of the form CHG-YYYY-NNNN",
+          "grade": 3
+        }
+      ],
+      "notes": "Operational. Expected: CHG-YYYY-NNNN, for example CHG-2026-0412. Tests: Identifier-style question.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "sec-01",
+      "category": "identifier",
+      "query": "Under POL-SEC-07, how long does break-glass access last and who reviews it?",
+      "relevant": [
+        {
+          "document": "sec-access",
+          "quote": "access expires after 4 hours and is reviewed by the Security Office on the next business day",
+          "grade": 3
+        }
+      ],
+      "notes": "Security & Compliance. Expected: 4 hours; it is reviewed by the Security Office on the next business day (PDF page 2). Tests: Identifier + PDF page citation.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "sec-02",
+      "category": "factual",
+      "query": "How often must payment credentials be rotated?",
+      "relevant": [
+        {
+          "document": "sec-access",
+          "quote": "Secrets in the Secrets Vault are rotated every 90 days, and payment credentials every 30 days.",
+          "grade": 3
+        }
+      ],
+      "notes": "Security & Compliance. Expected: Every 30 days (other secrets in the Secrets Vault every 90 days) - PDF page 3. Tests: Fact on the last PDF page.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "sec-03",
+      "category": "factual",
+      "query": "How long do we keep vehicle and driver location data?",
+      "relevant": [
+        {
+          "document": "sec-privacy",
+          "quote": "Vehicle and driver location data is kept for 90 days.",
+          "grade": 3
+        }
+      ],
+      "notes": "Security & Compliance. Expected: 90 days; location data in the Tracking Datastore is anonymised after 90 days. Tests: Factual lookup.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "sec-04",
+      "category": "factual",
+      "query": "Who must be told about a personal data breach, and how fast?",
+      "relevant": [
+        {
+          "document": "sec-privacy",
+          "quote": "Personal data breaches must be reported to the Data Protection Officer within 24 hours of discovery.",
+          "grade": 3
+        },
+        {
+          "document": "sec-privacy",
+          "quote": "the breach is reported to the supervisory authority within 72 hours of discovery",
+          "grade": 3
+        }
+      ],
+      "notes": "Security & Compliance. Expected: The Data Protection Officer within 24 hours of discovery; the supervisory authority within 72 hours where the law requires it. Tests: Factual lookup.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "sec-05",
+      "category": "factual",
+      "query": "How quickly is access removed when an employee leaves?",
+      "relevant": [
+        {
+          "document": "sec-access",
+          "quote": "When an employee or contractor leaves, all of their access is removed within 24 hours.",
+          "grade": 3
+        }
+      ],
+      "notes": "Security & Compliance. Expected: Within 24 hours. Tests: Factual lookup on PDF page 2.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "bus-01",
+      "category": "factual",
+      "query": "What availability is guaranteed to Gold customers?",
+      "relevant": [
+        {
+          "document": "bus-sla",
+          "quote": "Gold customers are guaranteed 99.95% monthly availability of the Customer Portal and the Shipment Tracking API.",
+          "grade": 3
+        }
+      ],
+      "notes": "Business. Expected: 99.95% monthly availability of the Customer Portal and the Shipment Tracking API. Tests: Factual lookup.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "bus-02",
+      "category": "multi_section",
+      "query": "Compare the Gold, Silver and Bronze tiers.",
+      "relevant": [
+        {
+          "document": "bus-sla",
+          "quote": "Silver customers are guaranteed 99.9% monthly availability",
+          "grade": 3
+        },
+        {
+          "document": "bus-sla",
+          "quote": "Bronze customers are guaranteed 99.5% monthly availability.",
+          "grade": 3
+        },
+        {
+          "document": "bus-sla",
+          "quote": "Gold customers receive a first response within 1 hour",
+          "grade": 3
+        }
+      ],
+      "notes": "Business. Expected: Availability 99.95% / 99.9% / 99.5%; first response 1 hour 24/7 with a named CSM / 4 business hours / next business day. Tests: Comparison intent across sections of one document.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "bus-03",
+      "category": "factual",
+      "query": "How are service credits calculated?",
+      "relevant": [
+        {
+          "document": "bus-sla",
+          "quote": "the customer receives a service credit of 10% of that month's fee",
+          "grade": 3
+        }
+      ],
+      "notes": "Business. Expected: 10% of the month's fee for each 0.1 percentage point below the committed availability, capped at 50%. Tests: Factual lookup.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "bus-04",
+      "category": "factual",
+      "query": "What is the annual cloud budget and who approves it?",
+      "relevant": [
+        {
+          "document": "bus-ownership",
+          "quote": "The annual cloud budget is 1.8 million EUR.",
+          "grade": 3
+        }
+      ],
+      "notes": "Business. Expected: 1.8 million EUR, approved by the Finance Department. Tests: Factual lookup.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "bus-05",
+      "category": "factual",
+      "query": "When is peak shipping season and how much volume does it carry?",
+      "relevant": [
+        {
+          "document": "bus-ownership",
+          "quote": "Peak shipping season runs from 20 November to 5 January",
+          "grade": 3
+        }
+      ],
+      "notes": "Business. Expected: 20 November to 5 January; about 40% of the annual order volume. Tests: Factual lookup.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x2-01",
+      "category": "multi_document",
+      "query": "Can we release a normal change on 10 December? Why or why not?",
+      "relevant": [
+        {
+          "document": "ops-change",
+          "quote": "A change freeze applies from 20 November to 5 January every year.",
+          "grade": 3
+        },
+        {
+          "document": "bus-ownership",
+          "quote": "Peak shipping season runs from 20 November to 5 January",
+          "grade": 3
+        }
+      ],
+      "notes": "Two domains (Operational + Business). Expected: No. A change freeze runs from 20 November to 5 January (only emergency changes, OPS-02) because that is peak shipping season, carrying about 40% of annual volume (BUS-02). Tests: Rule in one domain, reason in another.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x2-02",
+      "category": "multi_document",
+      "query": "If the Customer Portal is down for all Gold customers, how fast must the incident be acknowledged, and how quickly must those customers be told?",
+      "relevant": [
+        {
+          "document": "ops-incidents",
+          "quote": "A SEV1 incident must be acknowledged by the on-call engineer within 10 minutes.",
+          "grade": 3
+        },
+        {
+          "document": "ops-incidents",
+          "quote": "The Customer Success Team informs every Gold customer directly within 30 minutes",
+          "grade": 3
+        },
+        {
+          "document": "bus-sla",
+          "quote": "Gold customers are guaranteed 99.95% monthly availability",
+          "grade": 2
+        }
+      ],
+      "notes": "Two domains (Operational + Business). Expected: It is a SEV1: acknowledged within 10 minutes; the Customer Success Team informs every Gold customer within 30 minutes (OPS-01). Gold customers are promised 99.95% availability with service credits if missed (BUS-01). Tests: Incident process + customer commitments.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x2-03",
+      "category": "multi_document",
+      "query": "Which integrations send personal data to an external vendor, and what is required before onboarding such a vendor?",
+      "relevant": [
+        {
+          "document": "arch-integrations",
+          "quote": "Interface ID: INT-005",
+          "grade": 3
+        },
+        {
+          "document": "sec-privacy",
+          "quote": "before onboarding a vendor that processes personal data",
+          "grade": 3
+        },
+        {
+          "document": "sec-privacy",
+          "quote": "must sign a data processing agreement (DPA) before it receives any data",
+          "grade": 3
+        }
+      ],
+      "notes": "Two domains (Architectural + Security & Compliance). Expected: INT-005 (Notification Service to SendWave, contact details). INT-003 carries personal data but has no external vendor. Before onboarding: a DPIA approved by the Data Protection Officer and a signed data processing agreement (SEC-02). Tests: CSV catalog joined with a privacy rule.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x2-04",
+      "category": "multi_document",
+      "query": "During a SEV1, who can get emergency production access, and how long does it last?",
+      "relevant": [
+        {
+          "document": "ops-incidents",
+          "quote": "the Incident Commander may request break-glass production access",
+          "grade": 3
+        },
+        {
+          "document": "sec-access",
+          "quote": "access expires after 4 hours and is reviewed by the Security Office",
+          "grade": 3
+        }
+      ],
+      "notes": "Two domains (Operational + Security & Compliance). Expected: The Incident Commander may request break-glass access under POL-SEC-07 (OPS-01); it expires after 4 hours and is reviewed by the Security Office the next business day (SEC-01, page 2). Tests: Runbook refers to a policy in another domain.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x2-05",
+      "category": "multi_document",
+      "query": "How is the Billing Service connected to the Finance Department?",
+      "relevant": [
+        {
+          "document": "arch-platform",
+          "quote": "The Revenue Systems Team manages the Billing Service.",
+          "grade": 3
+        },
+        {
+          "document": "bus-ownership",
+          "quote": "The Revenue Systems Team belongs to the Finance Department.",
+          "grade": 3
+        }
+      ],
+      "notes": "Two domains (Architectural + Business) - GraphRAG. Expected: Billing Service -> managed by the Revenue Systems Team (ARCH-01) -> which belongs to the Finance Department (BUS-02). Tests: GraphRAG 2-hop path across two documents.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x2-06",
+      "category": "multi_document",
+      "query": "How is the Deployment Pipeline related to the Billing Service?",
+      "relevant": [
+        {
+          "document": "ops-change",
+          "quote": "The Deployment Pipeline uses the Secrets Vault to inject credentials at deploy time",
+          "grade": 3
+        },
+        {
+          "document": "sec-access",
+          "quote": "The Billing Service stores card tokens in the Secrets Vault.",
+          "grade": 3
+        }
+      ],
+      "notes": "Two domains (Operational + Security & Compliance) - GraphRAG. Expected: Both use the Secrets Vault: the Deployment Pipeline injects credentials from it (OPS-02) and the Billing Service stores card tokens in it (SEC-01, page 3). Tests: GraphRAG path through a shared component.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x3-01",
+      "category": "multi_document",
+      "query": "How is the Customer Portal connected to the Technology Division?",
+      "relevant": [
+        {
+          "document": "arch-platform",
+          "quote": "The Customer Portal depends on the Order Service",
+          "grade": 3
+        },
+        {
+          "document": "ops-incidents",
+          "quote": "The Platform Operations Team manages the Order Service.",
+          "grade": 3
+        },
+        {
+          "document": "bus-ownership",
+          "quote": "The Platform Operations Team belongs to the Technology Division.",
+          "grade": 3
+        }
+      ],
+      "notes": "Three domains (Architectural + Operational + Business) - GraphRAG. Expected: Customer Portal -> depends on the Order Service (ARCH-01) -> managed by the Platform Operations Team (OPS-01) -> which belongs to the Technology Division (BUS-02). Tests: GraphRAG 3-hop path across three domains.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x3-02",
+      "category": "multi_document",
+      "query": "Where does the Billing Service keep card tokens, how often are payment credentials rotated, and who is paged when card payments fail?",
+      "relevant": [
+        {
+          "document": "sec-access",
+          "quote": "The Billing Service stores card tokens in the Secrets Vault.",
+          "grade": 3
+        },
+        {
+          "document": "ops-incidents",
+          "quote": "Payment failures page the on-call engineer of the Revenue Systems Team.",
+          "grade": 3
+        },
+        {
+          "document": "arch-integrations",
+          "quote": "Interface ID: INT-004",
+          "grade": 2
+        }
+      ],
+      "notes": "Three domains (Architectural + Security & Compliance + Operational). Expected: In the Secrets Vault; payment credentials every 30 days (SEC-01); payment failures page the Revenue Systems Team on-call engineer (OPS-01), which owns interface INT-004 (ARCH-02). Tests: Three facts from three domains in one answer.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x3-03",
+      "category": "multi_document",
+      "query": "Why was the platform moved to event-driven messaging, which team runs the Event Broker, and what business period was the decision protecting?",
+      "relevant": [
+        {
+          "document": "arch-platform",
+          "quote": "caused cascading timeouts during the 2024 peak season",
+          "grade": 3
+        },
+        {
+          "document": "ops-incidents",
+          "quote": "The Platform Operations Team operates the Event Broker.",
+          "grade": 3
+        },
+        {
+          "document": "bus-ownership",
+          "quote": "Peak shipping season runs from 20 November to 5 January",
+          "grade": 2
+        }
+      ],
+      "notes": "Three domains (Architectural + Operational + Business). Expected: ADR-014: synchronous calls caused cascading timeouts in the 2024 peak season (ARCH-01); the Platform Operations Team operates the Event Broker (OPS-01); peak season is 20 November - 5 January with about 40% of annual volume (BUS-02). Tests: Design decision + operations + business context.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x3-04",
+      "category": "multi_document",
+      "query": "How is the Identity Gateway connected to the Technology Division?",
+      "relevant": [
+        {
+          "document": "sec-access",
+          "quote": "The Security Office manages the Identity Gateway.",
+          "grade": 3
+        },
+        {
+          "document": "bus-ownership",
+          "quote": "The Security Office belongs to the Technology Division.",
+          "grade": 3
+        }
+      ],
+      "notes": "Three domains (Security & Compliance + Business + Architectural) - GraphRAG. Expected: Identity Gateway -> managed by the Security Office (SEC-01) -> which belongs to the Technology Division (BUS-02). The Customer Portal uses the Identity Gateway for sign-in (SEC-01; INT-006 in ARCH-02). Tests: GraphRAG path from a security component to the organisation.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "x4-01",
+      "category": "multi_document",
+      "query": "We are onboarding a new Gold customer. What availability do they get, how fast are SEV1 incidents acknowledged, how long is their shipment location data kept, and which vendor processes their card payments?",
+      "relevant": [
+        {
+          "document": "bus-sla",
+          "quote": "Gold customers are guaranteed 99.95% monthly availability",
+          "grade": 3
+        },
+        {
+          "document": "ops-incidents",
+          "quote": "A SEV1 incident must be acknowledged by the on-call engineer within 10 minutes.",
+          "grade": 3
+        },
+        {
+          "document": "sec-privacy",
+          "quote": "Vehicle and driver location data is kept for 90 days.",
+          "grade": 3
+        },
+        {
+          "document": "arch-integrations",
+          "quote": "Interface ID: INT-004",
+          "grade": 3
+        },
+        {
+          "document": "bus-ownership",
+          "quote": "PayStream, the Payment Gateway provider",
+          "grade": 3
+        }
+      ],
+      "notes": "All four domains. Expected: 99.95% availability (BUS-01); SEV1 acknowledged within 10 minutes (OPS-01); location data kept 90 days then anonymised (SEC-02); card payments via PayStream on INT-004 (ARCH-02). Tests: Hard: needs passages from four documents; raise k (e.g. 8) if one is missing.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "neg-01",
+      "category": "unanswerable",
+      "query": "What is Northbeam's share price?",
+      "relevant": [],
+      "notes": "Should be refused. Expected: No answer: the documents do not contain it (expect 'not enough evidence', no invented number). Tests: Out-of-scope refusal.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    },
+    {
+      "id": "neg-02",
+      "category": "unanswerable",
+      "query": "Which cloud provider hosts the platform and what does it cost per month?",
+      "relevant": [],
+      "notes": "Should be refused. Expected: No answer for the provider or monthly cost: only the region (EU-West) and the annual budget (1.8 million EUR) are documented. A good answer says so rather than guessing. Tests: Partial evidence must not be filled in.",
+      "verification": {
+        "status": "pending",
+        "method": "Written together with the corpus by Claude; quotes checked against the extracted text; awaiting human review"
+      }
+    }
+  ]
+}

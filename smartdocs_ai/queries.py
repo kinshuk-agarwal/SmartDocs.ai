@@ -246,9 +246,13 @@ METRIC_FIELDS = (
 )
 
 
-def pipeline_metrics(session: Session, tenant_id: str) -> dict[str, Any]:
-    """Totals across all finished jobs (each job's metrics were computed from persisted rows)."""
+def pipeline_metrics(session: Session, tenant_id: str,
+                     visibility: ColumnElement[bool] | None = None) -> dict[str, Any]:
+    """Totals across the finished jobs the caller may see (each job's metrics were computed from
+    persisted rows). ``visibility`` is the same job filter the job list uses, so the totals always
+    add up to exactly the jobs that list shows; ``None`` means every job of the tenant."""
     J = IngestionJob
+    scope = [J.tenant_id == tenant_id, *([visibility] if visibility is not None else [])]
     finished = J.status != JobStatus.RUNNING
     row = session.execute(
         select(
@@ -257,17 +261,17 @@ def pipeline_metrics(session: Session, tenant_id: str) -> dict[str, Any]:
             func.coalesce(func.sum(J.duration_ms), 0),
             func.avg(J.duration_ms),
             func.coalesce(func.sum(J.retry_count), 0),
-        ).where(J.tenant_id == tenant_id, finished)
+        ).where(*scope, finished)
     ).one()
     by_status = dict(session.execute(
-        select(J.status, func.count()).where(J.tenant_id == tenant_id).group_by(J.status)
+        select(J.status, func.count()).where(*scope).group_by(J.status)
     ).all())
     by_type = dict(session.execute(
-        select(J.job_type, func.count()).where(J.tenant_id == tenant_id).group_by(J.job_type)
+        select(J.job_type, func.count()).where(*scope).group_by(J.job_type)
     ).all())
     models = session.execute(
         select(J.embedding_model, J.embedding_dimensions, func.count())
-        .where(J.tenant_id == tenant_id, J.embedding_dimensions.is_not(None))
+        .where(*scope, J.embedding_dimensions.is_not(None))
         .group_by(J.embedding_model, J.embedding_dimensions)
     ).all()
     totals = dict(zip(METRIC_FIELDS, (int(v) for v in row[1:1 + len(METRIC_FIELDS)])))

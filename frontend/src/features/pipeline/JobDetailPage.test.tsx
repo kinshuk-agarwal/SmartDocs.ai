@@ -30,6 +30,38 @@ const JOB = {
   ],
 };
 
+describe("Job detail while the worker has it", () => {
+  const live = (overrides: Record<string, unknown>) => ({
+    ...JOB, status: "running", finished_at: null, duration_ms: null, attempts: 1, max_attempts: 3, next_attempt_at: null,
+    items: [{ ...JOB.items[0], status: "running", current_stage: "embed" }], stages: [stage("s0", "i1", "store", "succeeded")],
+    ...overrides,
+  });
+
+  it("shows the running stage and the attempt, refreshing until the job finishes", async () => {
+    let calls = 0;
+    mockApi({ ...SHELL, "GET /ingestion/jobs/:id": () => ({ body: ++calls < 2 ? live({}) : { ...JOB, attempts: 1, max_attempts: 3 } }) });
+    renderRoute("/pipeline/jobs/job1234567890");
+    expect(await screen.findByText("Processing \u00b7 attempt 1 of 3")).toBeInTheDocument();
+    expect(screen.getByText("Now: Embed\u2026")).toBeInTheDocument();
+    // Polled again automatically: the finished state replaces the live banner.
+    expect(await screen.findByText("Partially failed", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByText(/Processing \u00b7 attempt/)).not.toBeInTheDocument();
+  });
+
+  it("explains a queued job: waiting for a worker, or an automatic retry", async () => {
+    mockApi({ ...SHELL, "GET /ingestion/jobs/:id": { body: live({ status: "queued", attempts: 0, items: [{ ...JOB.items[0], status: "queued" }] }) } });
+    renderRoute("/pipeline/jobs/job1234567890");
+    expect(await screen.findByText(/Waiting for the ingestion worker/)).toHaveTextContent("python -m smartdocs_ai.worker");
+  });
+
+  it("shows when an automatic retry will run", async () => {
+    mockApi({ ...SHELL, "GET /ingestion/jobs/:id": { body: live({ status: "queued", attempts: 1, next_attempt_at: "2026-11-20T10:05:00Z", error: "Attempt 1 of 3 failed for 1 file(s); retrying automatically" }) } });
+    renderRoute("/pipeline/jobs/job1234567890");
+    expect(await screen.findByText("Automatic retry scheduled")).toBeInTheDocument();
+    expect(screen.getByText(/Attempt 2 of 3 starts after/)).toBeInTheDocument();
+  });
+});
+
 describe("Job detail", () => {
   it("shows recorded counters, per-file stages and errors", async () => {
     mockApi({ ...SHELL, "GET /ingestion/jobs/:id": { body: JOB } });

@@ -32,7 +32,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `"${python}" e2e/backend.py --storage e2e/.storage --port ${BACKEND_PORT} --fake-llm`,
+      command: `"${python}" e2e/backend.py --storage e2e/.storage --port ${BACKEND_PORT} --fake-llm --worker`,
       url: `http://127.0.0.1:${BACKEND_PORT}/health`,
       timeout: 180_000,
       reuseExistingServer: false,

@@ -147,11 +147,11 @@ def test_knowledge_areas_name_the_domains_of_question_and_answer(client, login_a
     other = next(d for d in client.get("/taxonomy/domains").json()["domains"] if d["key"] == "business")
     assert client.get("/ask", params={"query": "privileged accounts", "domain_id": other["id"]}).json()["source_documents"] == []
 
-    # A member only hears about domains they may see.
+    # Domains are taxonomy labels, not access rights: a member who may read nothing still sees the
+    # domain the question is about, but no document, excerpt or source domain from it.
     member = login_as("uma@example.com")
-    client.put(f"/admin/members/{next(m['membership_id'] for m in client.get('/admin/members').json()['members'] if m['email'] == 'uma@example.com')}/scopes",
-               json={"scopes": [{"domain_id": other["id"]}]})
     body = member.get("/ask", params={"query": "What does our IAM policy say?"}).json()
-    assert body["knowledge_areas"]["detected"] == [] and body["source_documents"] == []
-    r = member.get("/ask", params={"query": "x", "domain_id": sec["id"]})
-    assert (r.status_code, r.json()["code"]) == (404, "domain_not_found")
+    assert [d["name"] for d in body["knowledge_areas"]["detected"]] == ["Identity and access management"]
+    assert body["source_documents"] == [] and body["knowledge_areas"]["sources"] == []
+    scoped = member.get("/ask", params={"query": "privileged accounts", "domain_id": sec["id"]})
+    assert scoped.status_code == 200 and scoped.json()["source_documents"] == []  # a scope only narrows

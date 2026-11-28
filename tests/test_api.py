@@ -188,6 +188,11 @@ def test_ask_on_empty_store_does_not_call_llm(client, llm):
     assert body.pop("query_id") and body.pop("trace")["retrieved"] == 0
     assert body.pop("knowledge_areas") == {"detected": [], "sources": [], "scope": None}
     assert body.pop("domain_id") is None
+    assert body.pop("clarification") is None  # nothing to clarify against: there are no documents
+    assert body.pop("evidence")["sufficient"] is False
+    assert body.pop("intent")["type"] == "factual"
+    assert body.pop("graph") is None  # an ordinary question never touches the knowledge graph
+    assert body.pop("conversation_id") is None and body.pop("follow_up") is None  # a one-off question, not a chat
     assert body == {
         "query": "anything?",
         "answer": NO_CONTEXT_ANSWER,

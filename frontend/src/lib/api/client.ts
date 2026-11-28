@@ -181,14 +181,25 @@ export function interpretUploadResponse(status: number, bodyText: string): Uploa
 
 /**
  * Upload files with real byte-level progress (XHR exposes upload progress; fetch does not).
- * Ingestion is synchronous on the server: once the bytes are sent, the request stays open
- * until parsing, chunking, embedding and verification have finished.
+ * The server stores the files and queues them (worker mode) or indexes them before answering
+ * (inline mode); either way the response carries the job, whose progress can be polled.
  */
+/** The uploader's knowledge scope for new documents; omit (or null) to upload unclassified. */
+export interface UploadScope {
+  primaryDomainId: string;
+  subdomainId?: string | null;
+}
+
 export function uploadDocuments(files: File[], onProgress?: (p: UploadProgress) => void,
-  signal?: AbortSignal): Promise<UploadResponse> {
+  signal?: AbortSignal, scope?: UploadScope | null, temporary = false): Promise<UploadResponse> {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     for (const file of files) form.append("files", file, file.name);
+    if (scope) {
+      form.append("primary_domain_id", scope.primaryDomainId);
+      if (scope.subdomainId) form.append("subdomain_id", scope.subdomainId);
+    }
+    if (temporary) form.append("temporary", "true");
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}/add_docs`);
     xhr.setRequestHeader("Accept", "application/json");

@@ -1,7 +1,7 @@
 import { Dialog as D } from "radix-ui";
-import { Leaf, Menu, Search } from "lucide-react";
+import { ChevronDown, Leaf, Menu, Search, Settings } from "lucide-react";
 import * as React from "react";
-import { NavLink, Outlet, useLocation } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 
 import { useIndexStats, useSystemInfo, useViewer } from "@/lib/hooks";
 import { UserMenu } from "@/features/auth/UserMenu";
@@ -9,13 +9,15 @@ import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ToneDot } from "../common";
 import { Button } from "../ui/button";
-import { Dialog, SheetContent } from "../ui/overlays";
+import { Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, SheetContent, Tooltip } from "../ui/overlays";
 import { Kbd } from "../ui/primitives";
 import { CommandSearch } from "./CommandSearch";
 import { NAV_ITEMS } from "./nav";
 
 
 const PRIMARY_PATHS = ["/", "/documents", "/ask", "/pipeline", "/history"];
+/** Pages that use the whole width for their own layout (Ask: chats list + chat). */
+const FULL_WIDTH_PATHS = ["/ask"];
 
 /** Navigation entries the signed-in role may use. */
 function useNavItems() {
@@ -27,6 +29,7 @@ export function AppShell() {
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const location = useLocation();
+  const fullWidth = FULL_WIDTH_PATHS.includes(location.pathname);
 
   React.useEffect(() => setMobileNavOpen(false), [location.pathname]);
 
@@ -47,12 +50,10 @@ export function AppShell() {
         Skip to content
       </a>
       <TopBar onOpenSearch={() => setSearchOpen(true)} onOpenNav={() => setMobileNavOpen(true)} />
+      {/* Navigation lives in the top bar (main links, More, Settings); the menu sheet is for small screens. */}
       <div className="mx-auto flex w-full max-w-[1600px]">
-        <aside className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-60 shrink-0 border-r border-border lg:block">
-          <Sidebar />
-        </aside>
-        <main id="main" className="min-w-0 flex-1 px-4 pt-7 pb-16 sm:px-6 lg:px-10 lg:pt-9">
-          <div className="mx-auto w-full max-w-[1240px]">
+        <main id="main" className={cn("min-w-0 flex-1", fullWidth ? "px-3 pt-3 sm:px-4" : "px-4 pt-7 pb-16 sm:px-6 lg:px-10 lg:pt-9")}>
+          <div className={cn("w-full", !fullWidth && "mx-auto max-w-[1400px]")}>
             <Outlet />
           </div>
         </main>
@@ -81,14 +82,18 @@ function Logo() {
 }
 
 function TopBar({ onOpenSearch, onOpenNav }: { onOpenSearch: () => void; onOpenNav: () => void }) {
-  const primary = useNavItems().filter((n) => PRIMARY_PATHS.includes(n.to)).slice(0, 4);
+  const items = useNavItems();
+  const primary = items.filter((n) => PRIMARY_PATHS.includes(n.to));
+  // Everything else is one click away in the top bar too, so pages without the side menu lose nothing.
+  const more = items.filter((n) => !primary.includes(n) && n.to !== "/settings");
+  const location = useLocation();
   return (
     <header className="sticky top-0 z-40 h-14 border-b border-border bg-background/85 backdrop-blur-md supports-[backdrop-filter]:bg-background/75">
       <div className="mx-auto flex h-full max-w-[1600px] items-center gap-3 px-4 sm:px-6">
-        <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Open navigation" onClick={onOpenNav}>
+        <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Open navigation" onClick={onOpenNav}>
           <Menu />
         </Button>
-        <div className="lg:w-[13.5rem] lg:shrink-0"><Logo /></div>
+        <div className="shrink-0 md:mr-4"><Logo /></div>
         <nav aria-label="Primary" className="hidden items-center gap-0.5 md:flex">
           {primary.map((item) => (
             <NavLink
@@ -103,6 +108,28 @@ function TopBar({ onOpenSearch, onOpenNav }: { onOpenSearch: () => void; onOpenN
               {item.label}
             </NavLink>
           ))}
+          {more.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className={cn(
+                    "flex items-center gap-1 rounded-md px-3 py-1.5 text-[13.5px] font-medium transition-colors",
+                    more.some((m) => location.pathname.startsWith(m.to)) ? "bg-brand-soft text-brand" : "text-ink-secondary hover:bg-muted/70 hover:text-ink",
+                  )}
+                >
+                  More <ChevronDown className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-48">
+                {more.map((item) => (
+                  <DropdownMenuItem key={item.to} asChild>
+                    <Link to={item.to}><item.icon /> {item.label}</Link>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </nav>
         <div className="ml-auto flex items-center gap-2.5">
           <button
@@ -115,6 +142,13 @@ function TopBar({ onOpenSearch, onOpenNav }: { onOpenSearch: () => void; onOpenN
             <span className="hidden flex-1 text-left sm:inline">Search documents…</span>
             <Kbd className="hidden sm:inline-flex">Ctrl K</Kbd>
           </button>
+          <Tooltip content="Settings">
+            <Button variant="ghost" size="icon-sm" asChild>
+              <NavLink to="/settings" aria-label="Settings" className={({ isActive }) => cn(isActive && "bg-brand-soft text-brand")}>
+                <Settings />
+              </NavLink>
+            </Button>
+          </Tooltip>
           <UserMenu />
         </div>
       </div>
@@ -160,7 +194,7 @@ function IndexHealthCard() {
   const stats = useIndexStats();
   const system = useSystemInfo();
   return (
-    <NavLink to="/index" className="block rounded-xl border border-border bg-surface p-4 shadow-card transition-colors hover:border-border-strong">
+    <NavLink to="/system?component=chroma" className="block rounded-xl border border-border bg-surface p-4 shadow-card transition-colors hover:border-border-strong">
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-medium tracking-[0.08em] text-ink-faint uppercase">Index health</span>
         {stats.data && (

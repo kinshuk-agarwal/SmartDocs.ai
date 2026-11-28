@@ -74,6 +74,7 @@ export function DocumentDetailPage() {
           <>
             <StatusBadge meta={statusMeta(DOCUMENT_STATUS, doc.status)} />
             <StatusBadge meta={statusMeta(CLASSIFICATION_STATUS, doc.classification_status)} />
+            {doc.temporary && <Badge variant="muted" size="sm" title="Deleted with its extracted text, chunks and vectors when the uploader's session ends">Temporary · deleted at sign-out</Badge>}
             {doc.document_type && <span>{doc.document_type.name}</span>}
             {doc.document_type && <span aria-hidden className="text-ink-faint">·</span>}
             <span>{fileTypeLabel(doc.file_type)}</span>

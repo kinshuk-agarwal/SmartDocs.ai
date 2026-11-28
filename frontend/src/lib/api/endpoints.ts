@@ -22,6 +22,10 @@ import type {
   DomainTemplateList,
   DomainUpdate,
   IndexStats,
+  ServiceTopology,
+  ConversationDetail,
+  ConversationList,
+  ConversationOut,
   IndexSyncOut,
   JobDetail,
   JobList,
@@ -41,11 +45,16 @@ import type {
   MemberCreate,
   MemberList,
   MemberOut,
+  ActivityMemberList,
+  ActivityTimeline,
+  ActivityKind,
   MemberUpdate,
   QueryLogDetail,
   QueryLogList,
-  ScopeIn,
   SessionInfo,
+  EvalDatasetList,
+  EvaluationRunDetail,
+  EvaluationRunList,
 } from "./types";
 
 const enc = encodeURIComponent;
@@ -56,6 +65,9 @@ export const api = {
   login: (email: string, password: string) =>
     request<SessionInfo>("/auth/login", { method: "POST", body: { email, password } }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
+  /** Self sign-up: the account stays pending until a workspace admin approves it. */
+  register: (body: { email: string; password: string; display_name?: string }) =>
+    request<{ message: string }>("/auth/register", { method: "POST", body }),
   switchTenant: (tenantId: string) =>
     request<SessionInfo>("/auth/switch-tenant", { method: "POST", body: { tenant_id: tenantId } }),
   changePassword: (current: string, next: string) =>
@@ -67,10 +79,17 @@ export const api = {
   updateMember: (id: string, body: MemberUpdate) =>
     request<MemberOut>(`/admin/members/${enc(id)}`, { method: "PATCH", body }),
   removeMember: (id: string) => request<void>(`/admin/members/${enc(id)}`, { method: "DELETE" }),
+  approveMember: (id: string, role: MemberOut["role"]) =>
+    request<MemberOut>(`/admin/members/${enc(id)}/approve`, { method: "POST", body: { role } }),
+  rejectMember: (id: string) => request<void>(`/admin/members/${enc(id)}/reject`, { method: "POST" }),
+  activityMembers: (days: number, signal?: AbortSignal) =>
+    request<ActivityMemberList>("/admin/activity", { query: { days }, signal }),
+  activityTimeline: (userId: string, opts: { before?: string | null; kinds?: ActivityKind[] } = {}, signal?: AbortSignal) =>
+    request<ActivityTimeline>(`/admin/activity/${enc(userId)}`, {
+      query: { before: opts.before ?? undefined, kind: opts.kinds ?? [], limit: 50 }, signal,
+    }),
   resetMemberPassword: (id: string, password: string) =>
     request<void>(`/admin/members/${enc(id)}/password`, { method: "POST", body: { password } }),
-  setMemberScopes: (id: string, scopes: ScopeIn[]) =>
-    request<MemberOut>(`/admin/members/${enc(id)}/scopes`, { method: "PUT", body: { scopes } }),
   documentAccess: (id: string, signal?: AbortSignal) =>
     request<DocumentAccessOut>(`/documents/${enc(id)}/access`, { signal }),
   setDocumentAccess: (id: string, entries: DocumentPermissionIn[]) =>
@@ -82,6 +101,7 @@ export const api = {
   getQuery: (id: string, signal?: AbortSignal) => request<QueryLogDetail>(`/queries/${enc(id)}`, { signal }),
 
   systemInfo: (signal?: AbortSignal) => request<SystemInfo>("/system/info", { signal }),
+  systemTopology: (signal?: AbortSignal) => request<ServiceTopology>("/system/topology", { signal }),
   storeInfo: (signal?: AbortSignal) => request<StoreInfo>("/store_info", { signal }),
 
   listDocuments: (params: DocumentListParams = {}, signal?: AbortSignal) =>
@@ -115,9 +135,24 @@ export const api = {
   clusters: (k = 5, labels = 5, signal?: AbortSignal) =>
     request<ClusterSummary>("/cluster_summary", { query: { k, labels }, signal }),
 
-  /** `documentIds` restricts retrieval to those documents; empty or omitted searches every document. */
-  ask: (query: string, k: number, documentIds: readonly string[] = [], domainId?: string | null, signal?: AbortSignal) =>
-    request<AskResponse>("/ask", { query: { query, k, document_id: documentIds, domain_id: domainId ?? undefined }, signal }),
+  /** `documentIds` restricts retrieval to those documents; empty or omitted searches every document.
+   *  `chat`: continue a conversation (`conversationId`) or start one (`newConversation`). */
+  ask: (query: string, k: number, documentIds: readonly string[] = [], domainId?: string | null,
+    chat?: { conversationId?: string | null; newConversation?: boolean }, signal?: AbortSignal) =>
+    request<AskResponse>("/ask", {
+      query: {
+        query, k, document_id: documentIds, domain_id: domainId ?? undefined,
+        conversation_id: chat?.conversationId ?? undefined, new_conversation: chat?.newConversation ? true : undefined,
+      },
+      signal,
+    }),
+
+  // Chat conversations (each user's own)
+  listConversations: (signal?: AbortSignal) => request<ConversationList>("/conversations", { query: { limit: 100 }, signal }),
+  getConversation: (id: string, signal?: AbortSignal) => request<ConversationDetail>(`/conversations/${enc(id)}`, { signal }),
+  renameConversation: (id: string, title: string) =>
+    request<ConversationOut>(`/conversations/${enc(id)}`, { method: "PATCH", body: { title } }),
+  deleteConversation: (id: string) => request<void>(`/conversations/${enc(id)}`, { method: "DELETE" }),
 
   // Taxonomy (writes require the admin role)
   listDomains: (signal?: AbortSignal) => request<DomainList>("/taxonomy/domains", { signal }),
@@ -144,11 +179,21 @@ export const api = {
   updateMetadataField: (id: string, body: MetadataFieldUpdate) =>
     request<MetadataFieldOut>(`/taxonomy/metadata-fields/${enc(id)}`, { method: "PATCH", body }),
   deleteMetadataField: (id: string) => request<void>(`/taxonomy/metadata-fields/${enc(id)}`, { method: "DELETE" }),
+
+  // Retrieval evaluation (tenant admins)
+  evalDatasets: (signal?: AbortSignal) => request<EvalDatasetList>("/evaluations/datasets", { signal }),
+  listEvaluations: (limit: number, offset: number, signal?: AbortSignal) =>
+    request<EvaluationRunList>(`/evaluations?limit=${limit}&offset=${offset}`, { signal }),
+  getEvaluation: (id: string, signal?: AbortSignal) => request<EvaluationRunDetail>(`/evaluations/${enc(id)}`, { signal }),
+  runEvaluation: (dataset: string, allowUnverified: boolean) =>
+    request<EvaluationRunDetail>("/evaluations", { method: "POST", body: { dataset, allow_unverified: allowUnverified } }),
 };
 
 /** Query keys, grouped so mutations can invalidate whole families. */
 export const qk = {
   session: ["session"] as const,
+  topology: ["system-topology"] as const,
+  conversations: ["conversations"] as const,
   members: ["members"] as const,
   documentAccess: (id: string) => ["document-access", id] as const,
   queries: (scope: string, limit: number, offset: number) => ["queries", scope, limit, offset] as const,
@@ -170,6 +215,9 @@ export const qk = {
   templates: ["taxonomy", "templates"] as const,
   documentTypes: ["taxonomy", "document-types"] as const,
   metadataFields: ["taxonomy", "metadata-fields"] as const,
+  evalDatasets: ["evaluation", "datasets"] as const,
+  evaluations: (limit: number, offset: number) => ["evaluation", "runs", limit, offset] as const,
+  evaluation: (id: string) => ["evaluation", "run", id] as const,
 };
 
 /** Everything that changes when documents are ingested, reindexed, retried or deleted. */

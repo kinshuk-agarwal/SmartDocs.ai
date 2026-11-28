@@ -6,7 +6,8 @@ Deterministic, no model involved:
   subdomain match hides its ancestors' weaker matches only when they matched the same words.
 - ``sources``: domains of the documents the answer's excerpts came from, with counts.
 
-Both are restricted to the domains the caller may see. Detection never changes what is
+Domains are taxonomy labels, not access rights; documents are filtered by authorization before
+any excerpt exists. Detection never changes what is
 retrieved; scoping a question to a domain is an explicit ``domain_id`` choice of the caller.
 """
 from __future__ import annotations
@@ -59,12 +60,11 @@ def detect_domains(query: str, domains: Iterable[KnowledgeDomain], info: dict[st
 
 def knowledge_areas(
     session: Session, tenant_id: str, query: str, excerpt_domain_ids: list[list[str]],
-    visible_domain_ids: set[str] | None, scope_domain_id: str | None = None,
+    scope_domain_id: str | None = None,
 ) -> dict[str, Any]:
     taxonomy = TaxonomyService(session, tenant_id)
     domains = taxonomy.domains()
     info = taxonomy.domain_tree_info(domains)
-    visible = [d for d in domains if visible_domain_ids is None or d.id in visible_domain_ids]
     by_id = {d.id: d for d in domains}
     counts: dict[str, int] = {}
     for doc_domains in excerpt_domain_ids:
@@ -73,13 +73,13 @@ def knowledge_areas(
     sources = [
         {"domain_id": did, "key": by_id[did].key, "name": by_id[did].name, "path": info[did]["path"], "excerpts": n}
         for did, n in sorted(counts.items(), key=lambda x: (-x[1], by_id[x[0]].name if x[0] in by_id else ""))
-        if did in by_id and (visible_domain_ids is None or did in visible_domain_ids)
+        if did in by_id
     ]
     scope = None
     if scope_domain_id and scope_domain_id in by_id:
         d = by_id[scope_domain_id]
         scope = {"domain_id": d.id, "key": d.key, "name": d.name, "path": info[d.id]["path"]}
-    return {"detected": detect_domains(query, visible, info), "sources": sources, "scope": scope}
+    return {"detected": detect_domains(query, domains, info), "sources": sources, "scope": scope}
 
 
 def domain_document_ids(session: Session, tenant_id: str, domain_id: str) -> set[str]:

@@ -6,39 +6,38 @@ import { DOMAINS, makeDoc, mockApi, renderRoute, SHELL, TAXONOMY } from "@/test/
 
 const member = (overrides: Record<string, unknown> = {}) => ({
   membership_id: "m-mia", user_id: "u-mia", email: "mia@example.com", display_name: "Mia", role: "member",
-  status: "active", all_domains: false, scopes: [], last_login_at: null, created_at: "2026-11-20T10:00:00Z", ...overrides,
+  status: "active", all_domains: false, last_login_at: null, created_at: "2026-11-20T10:00:00Z", ...overrides,
 });
 const MEMBERS = {
   members: [
     member({ membership_id: "m-ada", user_id: "u1", email: "tenant_admin@example.com", display_name: "Ada Admin", role: "tenant_admin", all_domains: true }),
-    member({ scopes: [{ domain_id: "dom-arch", name: "Architectural", path: ["Architectural"], include_subdomains: true }] }),
+    member(),
+    member({ membership_id: "m-kim", user_id: "u-kim", email: "kim@example.com", display_name: "Kim", role: "knowledge_manager", all_domains: true }),
   ],
 };
 
 describe("Members", () => {
-  it("lists members with roles and knowledge access", async () => {
+  it("lists members with roles and document access (never knowledge domains)", async () => {
     mockApi({ ...SHELL, ...TAXONOMY, "GET /admin/members": { body: MEMBERS } });
     renderRoute("/members");
     const table = await screen.findByRole("table", { name: "Members" });
     const rows = within(table).getAllByRole("row");
     expect(within(rows[1]).getByText("(you)")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("All knowledge domains")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Architectural")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Every document")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("Own uploads and shared documents")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("All documents (except denied)")).toBeInTheDocument();
+    expect(screen.getByText(/Knowledge domains classify documents and never grant or remove access/)).toBeInTheDocument();
   });
 
-  it("adds a member with an initial password and domain grants", async () => {
-    let created: Record<string, unknown> = {};
-    let scopes: unknown;
+  it("adds a member with an initial password and the explicit all-documents grant", async () => {
+    let created: Record<string, unknown> | undefined;
     mockApi({
       ...SHELL, ...TAXONOMY,
       "GET /admin/members": { body: MEMBERS },
       "POST /admin/members": (_url, init) => {
-        created = JSON.parse(String(init?.body));
-        return { status: 201, body: member({ membership_id: "m-new", email: created.email, display_name: "Noor" }) };
-      },
-      "PUT /admin/members/:id/scopes": (_url, init) => {
-        scopes = JSON.parse(String(init?.body));
-        return { body: member({ membership_id: "m-new" }) };
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        created = body;
+        return { status: 201, body: member({ membership_id: "m-new", email: body.email, display_name: "Noor" }) };
       },
     });
     renderRoute("/members");
@@ -46,12 +45,11 @@ describe("Members", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText("E-mail"), "noor@example.com");
     await userEvent.type(within(dialog).getByLabelText("Initial password"), "a long initial password");
-    const tree = within(dialog).getByRole("list", { name: "Domain access" });
-    await userEvent.click(within(tree).getByRole("checkbox", { name: "Security & Compliance" }));
+    expect(within(dialog).queryByRole("list", { name: "Domain access" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Access to all documents/ }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Add member" }));
-    await waitFor(() => expect(scopes).toBeDefined());
-    expect(created).toMatchObject({ email: "noor@example.com", role: "member", password: "a long initial password", all_domains: false });
-    expect(scopes).toEqual({ scopes: [{ domain_id: "dom-sec", include_subdomains: true }] });
+    await waitFor(() => expect(created).toBeDefined());
+    expect(created).toMatchObject({ email: "noor@example.com", role: "member", password: "a long initial password", all_domains: true });
     expect(await screen.findByText("Added Noor")).toBeInTheDocument();
   });
 
@@ -72,10 +70,10 @@ describe("Document access", () => {
   it("explains who can read a document and saves overrides", async () => {
     let entries: unknown;
     const access = {
-      document_id: "doc1", policy: "Every domain must be granted.",
+      document_id: "doc1", policy: "Classification never grants or removes access.",
       members: [
-        { membership_id: "m-ada", email: "a@example.com", display_name: "Ada", role: "tenant_admin", status: "active", override: null, can_read: true, reason: "tenant_admin", missing_domains: [] },
-        { membership_id: "m-mia", email: "mia@example.com", display_name: "Mia", role: "member", status: "active", override: null, can_read: false, reason: "missing_domains", missing_domains: [{ domain_id: "dom-sec", name: "Security & Compliance" }] },
+        { membership_id: "m-ada", email: "a@example.com", display_name: "Ada", role: "tenant_admin", status: "active", override: null, can_read: true, reason: "tenant_admin" },
+        { membership_id: "m-mia", email: "mia@example.com", display_name: "Mia", role: "member", status: "active", override: null, can_read: false, reason: "not_shared" },
       ],
     };
     mockApi({
@@ -89,7 +87,8 @@ describe("Document access", () => {
     });
     renderRoute("/documents/doc1?tab=access");
     const table = await screen.findByRole("table", { name: "Document access" });
-    expect(within(table).getByText(/Missing domain access: Security & Compliance/)).toBeInTheDocument();
+    expect(within(table).getByText("Not shared with them")).toBeInTheDocument();
+    expect(screen.getByText("Classification never grants or removes access.")).toBeInTheDocument();
     expect(within(table).getByText("Not applicable")).toBeInTheDocument(); // admins have no override
     await userEvent.click(within(table).getByRole("combobox", { name: "Override for Mia" }));
     await userEvent.click(await screen.findByRole("option", { name: "Allow" }));

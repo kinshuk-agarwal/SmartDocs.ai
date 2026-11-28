@@ -1,6 +1,8 @@
-"""Authorization: role capabilities and domain-aware document access.
+"""Authorization: role capabilities and document access.
 
-Everything here is deterministic code over SQL rows. No model output is ever consulted.
+Everything here is deterministic code over SQL rows. No model output is ever consulted, and
+**classification is never consulted**: knowledge domains say what a document is about, never who
+may read it. Reclassifying a document cannot change who sees it.
 
 Capabilities (what a role may *do*) - :data:`ROLE_PERMISSIONS`:
 
@@ -9,58 +11,45 @@ capability                  tenant_admin  knowledge_manager  member
 ==========================  ============  =================  ======
 use_assistant / read docs   yes           yes                yes
 view_own_history            yes           yes                yes
-manage_documents            yes           yes                -
+manage_documents (own)      yes           yes                yes
 classify_documents          yes           yes                -
-view_ingestion              yes           yes (own/visible)  -
-manage_taxonomy_content     yes           yes (in scope)     -
+view_ingestion (visible)    yes           yes                yes
+manage_taxonomy_content     yes           yes (tenant-wide)  -
 view_analytics              yes           if all_domains     -
 manage_taxonomy             yes           -                  -
 manage_users / access       yes           -                  -
 view_all_queries            yes           -                  -
 ==========================  ============  =================  ======
 
-Document access (what a principal may *see*), evaluated per document:
+Document access (what a principal may *see*), evaluated per document. Only explicit grants count:
 
 1. Tenant admins see every document of their tenant.
-2. An explicit ``deny`` document permission hides the document (wins over everything below).
-3. ``all_domains`` memberships see every other document.
-4. An explicit ``allow`` document permission shows the document.
-5. Otherwise the document must be classified and **every** knowledge domain it is assigned to
-   must be covered by the membership's scopes (a scope covers its subdomains when
-   ``include_subdomains``). Being allowed one of several domains is not enough.
-6. Unclassified documents are visible only through rules 1, 3 and 4.
+2. The uploader (``documents.owner_user_id``) always sees their own document.
+3. An explicit ``deny`` document permission hides the document (wins over rules 4 and 5).
+4. Memberships with ``all_domains`` ("access to all documents", an explicit per-member grant)
+   see every other document.
+5. An explicit ``allow`` document permission shows the document.
 
-Classification stays independent: it says what a document is about; access rules consume it.
-Inaccessible documents behave exactly like missing ones (404, absent from lists and counts).
-
-Owner mode (``DOCUMENT_VISIBILITY=owner``, the default) replaces rules 2-6 for everyone except
-tenant admins:
-
-1. Tenant admins see and manage every document of their tenant.
-2. Everyone else sees the documents they uploaded (``documents.owner_user_id``) and documents a
-   tenant admin explicitly shared with them (``allow``), unless an admin denied that share.
-3. Only the uploader (or a tenant admin) may reindex, replace or delete a document; members may
-   upload in this mode.
+Everything else is hidden. Inaccessible documents behave exactly like missing ones (404, absent
+from lists and counts). Only the uploader or a tenant admin may reindex, replace or delete a
+document. (Domain scopes - ``user_scopes`` rows - are no longer read by anything.)
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, false, not_, or_, select, true
+from sqlalchemy import ColumnElement, and_, not_, or_, select, true
 from sqlalchemy.orm import Session, aliased
 
 from .db.models import (
     AccessEffect,
     Document,
-    DocumentDomain,
     DocumentPermission,
     IngestionJob,
     IngestionJobItem,
-    KnowledgeDomain,
     Role,
-    UserScope,
 )
 from .errors import ForbiddenError, NotFoundError
 
@@ -105,10 +94,8 @@ class Principal:
     tenant_name: str
     membership_id: str
     role: str
-    all_domains: bool
+    all_domains: bool  # explicit "access to all documents" grant on the membership
     session_id: str | None = None
-    # DOCUMENT_VISIBILITY=owner: non-admins see only what they uploaded (plus explicit shares).
-    owner_scoped: bool = False
 
     @property
     def actor(self) -> str:
@@ -121,15 +108,14 @@ class Principal:
     @property
     def tenant_wide(self) -> bool:
         """Sees every document (except explicit denies for non-admins)."""
-        return self.is_admin or (self.all_domains and not self.owner_scoped)
+        return self.is_admin or self.all_domains
 
     @property
     def permissions(self) -> frozenset[Permission]:
         perms = set(ROLE_PERMISSIONS.get(self.role, frozenset()))
-        if self.owner_scoped and not self.is_admin:
-            # Everyone uploads and manages their own documents; tenant-wide numbers stay admin-only.
+        if not self.is_admin:
+            # Everyone uploads and manages their own documents (see get_manageable_document).
             perms |= {Permission.MANAGE_DOCUMENTS, Permission.VIEW_INGESTION}
-            return frozenset(perms)
         if self.role == Role.KNOWLEDGE_MANAGER and self.all_domains:
             perms.add(Permission.VIEW_ANALYTICS)  # tenant-wide numbers only for tenant-wide access
         return frozenset(perms)
@@ -142,51 +128,16 @@ class Principal:
             raise ForbiddenError("You don't have permission to do this", permission=permission.value)
 
 
-def expand_domains(session: Session, tenant_id: str, scopes: list[tuple[str, bool]]) -> set[str]:
-    """Domain IDs covered by ``(domain_id, include_subdomains)`` grants."""
-    if not scopes:
-        return set()
-    rows = session.execute(
-        select(KnowledgeDomain.id, KnowledgeDomain.parent_id).where(KnowledgeDomain.tenant_id == tenant_id)
-    ).all()
-    children: dict[str | None, list[str]] = {}
-    known = set()
-    for did, parent in rows:
-        children.setdefault(parent, []).append(did)
-        known.add(did)
-    out: set[str] = set()
-    for root, deep in scopes:
-        if root not in known:
-            continue
-        stack = [root]
-        while stack:
-            cur = stack.pop()
-            if cur in out:
-                continue
-            out.add(cur)
-            if deep:
-                stack.extend(children.get(cur, []))
-    return out
-
-
 @dataclass
 class DocumentAccess:
     """Document visibility for one principal. Build once per request."""
 
     session: Session
     principal: Principal
-    granted_domains: set[str] = field(default_factory=set)
 
     @classmethod
     def for_principal(cls, session: Session, principal: Principal) -> "DocumentAccess":
-        access = cls(session, principal)
-        if not principal.tenant_wide and not principal.owner_scoped:
-            scopes = session.execute(
-                select(UserScope.domain_id, UserScope.include_subdomains)
-                .where(UserScope.membership_id == principal.membership_id)
-            ).all()
-            access.granted_domains = expand_domains(session, principal.tenant_id, [(d, s) for d, s in scopes])
-        return access
+        return cls(session, principal)
 
     @property
     def unrestricted(self) -> bool:
@@ -199,27 +150,15 @@ class DocumentAccess:
         p = self.principal
         if p.is_admin:
             return true()
-        # Private aliases: the condition is embedded in queries that may themselves select from these
-        # tables, and must never correlate to the outer query's rows by accident.
-        perm, dd = aliased(DocumentPermission), aliased(DocumentDomain)
+        # A private alias: the condition is embedded in queries that may themselves select from this
+        # table, and must never correlate to the outer query's rows by accident.
+        perm = aliased(DocumentPermission)
         override = lambda effect: select(perm.id).where(  # noqa: E731
             perm.document_id == doc_id, perm.membership_id == p.membership_id, perm.effect == effect,
         ).correlate_except(perm).exists()
         not_denied = not_(override(AccessEffect.DENY))
-        if p.owner_scoped:
-            return or_(self.owned_condition(doc_id), and_(not_denied, override(AccessEffect.ALLOW)))
-        if p.all_domains:
-            return not_denied
-        if self.granted_domains:
-            dd2 = aliased(DocumentDomain)
-            classified = select(dd.id).where(dd.document_id == doc_id).correlate_except(dd).exists()
-            outside = select(dd2.id).where(
-                dd2.document_id == doc_id, dd2.domain_id.notin_(self.granted_domains)
-            ).correlate_except(dd2).exists()
-            by_domain = and_(classified, not_(outside))
-        else:
-            by_domain = false()
-        return and_(not_denied, or_(override(AccessEffect.ALLOW), by_domain))
+        granted = not_denied if p.all_domains else and_(not_denied, override(AccessEffect.ALLOW))
+        return or_(self.owned_condition(doc_id), granted)
 
     def owned_condition(self, doc_id: Any = Document.id) -> ColumnElement[bool]:
         """True for documents uploaded by this principal."""
@@ -261,11 +200,11 @@ class DocumentAccess:
         return doc
 
     def get_manageable_document(self, document_id: str) -> Document:
-        """The document if the principal may change it (reindex, replace, delete). In owner mode only
-        the uploader and tenant admins may; a document shared read-only gives a 403, a hidden one 404."""
+        """The document if the principal may change it (reindex, replace, delete): only the uploader
+        and tenant admins may; a readable document of someone else gives a 403, a hidden one 404."""
         doc = self.get_document(document_id)
         p = self.principal
-        if p.owner_scoped and not p.is_admin and doc.owner_user_id != p.user_id:
+        if not p.is_admin and doc.owner_user_id != p.user_id:
             raise ForbiddenError("Only the person who uploaded this document or a tenant admin can change it",
                                  code="not_owner")
         return doc
@@ -278,12 +217,6 @@ class DocumentAccess:
             select(Document.id).where(Document.tenant_id == self.principal.tenant_id, self.condition())
         ))
 
-    def visible_domain_ids(self) -> set[str] | None:
-        """Domains this principal works with (``None`` = all of them). In owner mode access does not
-        depend on domains, so the whole taxonomy is shown (documents are still filtered)."""
-        if self.principal.tenant_wide or self.principal.owner_scoped:
-            return None
-        return set(self.granted_domains)
 
 
 def require_admin_or(principal: Principal, permission: Permission) -> None:
@@ -291,37 +224,21 @@ def require_admin_or(principal: Principal, permission: Permission) -> None:
         raise ForbiddenError("You don't have permission to do this", permission=permission.value)
 
 
-def explain_access(session: Session, tenant_id: str, document_id: str, membership: Any, *,
-                   owner_scoped: bool = False) -> dict[str, Any]:
-    """Why ``membership`` can or cannot read a document (for the admin access screen)."""
+def explain_access(session: Session, document_id: str, membership: Any) -> dict[str, Any]:
+    """Why ``membership`` can or cannot read a document (for the admin access screen). Mirrors
+    :meth:`DocumentAccess.condition` rule by rule; classification plays no part."""
     if membership.role == Role.TENANT_ADMIN:
-        return {"can_read": True, "reason": "tenant_admin", "missing_domain_ids": []}
+        return {"can_read": True, "reason": "tenant_admin"}
+    owner = session.scalar(select(Document.owner_user_id).where(Document.id == document_id))
+    if owner is not None and owner == membership.user_id:
+        return {"can_read": True, "reason": "owner"}
     override = session.scalar(select(DocumentPermission.effect).where(
         DocumentPermission.document_id == document_id, DocumentPermission.membership_id == membership.id,
     ))
-    if owner_scoped:
-        owner = session.scalar(select(Document.owner_user_id).where(Document.id == document_id))
-        if owner is not None and owner == membership.user_id:
-            return {"can_read": True, "reason": "owner", "missing_domain_ids": []}
-        if override == AccessEffect.DENY:
-            return {"can_read": False, "reason": "denied_override", "missing_domain_ids": []}
-        if override == AccessEffect.ALLOW:
-            return {"can_read": True, "reason": "allowed_override", "missing_domain_ids": []}
-        return {"can_read": False, "reason": "not_owner", "missing_domain_ids": []}
     if override == AccessEffect.DENY:
-        return {"can_read": False, "reason": "denied_override", "missing_domain_ids": []}
+        return {"can_read": False, "reason": "denied_override"}
     if membership.all_domains:
-        return {"can_read": True, "reason": "all_domains", "missing_domain_ids": []}
+        return {"can_read": True, "reason": "all_domains"}
     if override == AccessEffect.ALLOW:
-        return {"can_read": True, "reason": "allowed_override", "missing_domain_ids": []}
-    doc_domains = list(session.scalars(select(DocumentDomain.domain_id).where(DocumentDomain.document_id == document_id)))
-    if not doc_domains:
-        return {"can_read": False, "reason": "unclassified", "missing_domain_ids": []}
-    scopes = session.execute(
-        select(UserScope.domain_id, UserScope.include_subdomains).where(UserScope.membership_id == membership.id)
-    ).all()
-    granted = expand_domains(session, tenant_id, [(d, s) for d, s in scopes])
-    missing = [d for d in doc_domains if d not in granted]
-    if missing:
-        return {"can_read": False, "reason": "missing_domains", "missing_domain_ids": missing}
-    return {"can_read": True, "reason": "domains", "missing_domain_ids": []}
+        return {"can_read": True, "reason": "allowed_override"}
+    return {"can_read": False, "reason": "not_shared"}

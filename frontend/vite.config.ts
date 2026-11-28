@@ -57,7 +57,7 @@ export default defineConfig({
     setupFiles: [path.join(projectRoot, "src", "test", "setup.ts")],
     include: ["src/**/*.test.{ts,tsx}"],
     css: false,
-    // Above Testing Library's 5 s findBy* wait (src/test/setup.ts): cold starts transform and load
+    // Above Testing Library's 10 s findBy* wait (src/test/setup.ts): cold starts transform and load
     // lazy route chunks, and a test must not time out while a query is still legitimately waiting.
     testTimeout: 20_000,
   },

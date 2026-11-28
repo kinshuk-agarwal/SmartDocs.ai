@@ -11,17 +11,19 @@ import {
 } from "@/components/ui/overlays";
 import { ApiError, type UploadProgress } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
-import type { UploadItem, UploadResponse } from "@/lib/api/types";
+import type { JobDetail, UploadItem, UploadResponse } from "@/lib/api/types";
 import { fileExtension, formatBytes, shortId } from "@/lib/format";
-import { useInvalidateContent, useSystemInfo } from "@/lib/hooks";
-import { ITEM_STATUS, JOB_STATUS, OUTCOME_LABEL, statusMeta } from "@/lib/status";
+import { useDomains, useInvalidateContent, useJob, useSystemInfo } from "@/lib/hooks";
+import { ACTIVE_JOB_STATUSES, ITEM_STATUS, JOB_STATUS, OUTCOME_LABEL, STAGE_LABEL, statusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
+import { type ScopeChoice, scopeForUpload, scopeLabel, UploadScopePicker } from "./UploadScopePicker";
 import { mergeFiles, validateSelection } from "./validation";
 
 type Phase =
   | { kind: "select" }
   | { kind: "sending"; progress: UploadProgress }
-  | { kind: "done"; jobId: string; jobStatus: string; items: UploadItem[] }
+  | { kind: "processing"; jobId: string; items: UploadItem[]; scope: string | null }
+  | { kind: "done"; jobId: string; jobStatus: string; items: UploadItem[]; scope: string | null }
   | { kind: "rejected"; error: unknown };
 
 export function UploadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -30,18 +32,24 @@ export function UploadDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const [files, setFiles] = React.useState<File[]>([]);
   const [phase, setPhase] = React.useState<Phase>({ kind: "select" });
   const [dragging, setDragging] = React.useState(false);
+  const [scope, setScope] = React.useState<ScopeChoice>({ kind: "unset" });
+  const [temporary, setTemporary] = React.useState(false);
+  const domains = useDomains();
   const inputRef = React.useRef<HTMLInputElement>(null);
 
   const limits = system.data?.limits;
   const validation = limits ? validateSelection(files, limits) : { issues: [], tooMany: false };
   const issueFor = new Map(validation.issues.map((i) => [i.file, i.message]));
   const busy = phase.kind === "sending";
-  const canSubmit = !!limits && files.length > 0 && validation.issues.length === 0 && !validation.tooMany && !busy;
+  const scopeMissing = scope.kind === "unset";
+  const canSubmit = !!limits && files.length > 0 && validation.issues.length === 0 && !validation.tooMany && !busy && !scopeMissing;
 
   React.useEffect(() => {
     if (!open) {
       setFiles([]);
       setPhase({ kind: "select" });
+      setScope({ kind: "unset" });
+      setTemporary(false);
     }
   }, [open]);
 
@@ -55,13 +63,16 @@ export function UploadDialog({ open, onOpenChange }: { open: boolean; onOpenChan
     if (!canSubmit) return;
     setPhase({ kind: "sending", progress: { phase: "uploading", loaded: 0, total: files.reduce((n, f) => n + f.size, 0) } });
     try {
-      const res: UploadResponse = await api.upload(files, (progress) => setPhase({ kind: "sending", progress }));
-      setPhase({ kind: "done", jobId: res.job_id, jobStatus: res.job_status, items: res.documents });
+      const label = scopeLabel(scope, domains.data?.domains);
+      const res: UploadResponse = await api.upload(files, (progress) => setPhase({ kind: "sending", progress }), undefined, scopeForUpload(scope), temporary);
+      setPhase(ACTIVE_JOB_STATUSES.has(res.job_status)
+        ? { kind: "processing", jobId: res.job_id, items: res.documents, scope: label }
+        : { kind: "done", jobId: res.job_id, jobStatus: res.job_status, items: res.documents, scope: label });
       setFiles([]);
     } catch (err) {
       // Every file failed: the job exists and carries per-file results.
       if (err instanceof ApiError && err.uploadItems && err.jobId) {
-        setPhase({ kind: "done", jobId: err.jobId, jobStatus: "failed", items: err.uploadItems });
+        setPhase({ kind: "done", jobId: err.jobId, jobStatus: "failed", items: err.uploadItems, scope: scopeLabel(scope, domains.data?.domains) });
         setFiles([]);
       } else {
         setPhase({ kind: "rejected", error: err });
@@ -86,8 +97,17 @@ export function UploadDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         <div className="max-h-[60vh] space-y-4 overflow-y-auto px-6 py-5 scrollbar-thin">
           {system.isError && <Banner tone="bad" title="Can't load upload limits"><ApiErrorText error={system.error} /></Banner>}
 
-          {phase.kind === "done" ? (
-            <UploadResults jobId={phase.jobId} jobStatus={phase.jobStatus} items={phase.items} onClose={() => onOpenChange(false)} />
+          {phase.kind === "processing" ? (
+            <JobProgress
+              jobId={phase.jobId}
+              items={phase.items}
+              onFinished={(job) => {
+                void invalidate();
+                setPhase({ kind: "done", jobId: phase.jobId, jobStatus: job.status, items: mergeItems(phase.items, job), scope: phase.scope });
+              }}
+            />
+          ) : phase.kind === "done" ? (
+            <UploadResults jobId={phase.jobId} jobStatus={phase.jobStatus} items={phase.items} scope={phase.scope} onClose={() => onOpenChange(false)} />
           ) : phase.kind === "sending" ? (
             <SendingState progress={phase.progress} fileCount={files.length} />
           ) : (
@@ -162,12 +182,38 @@ export function UploadDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                   })}
                 </ul>
               )}
+
+              <UploadScopePicker value={scope} onChange={setScope} disabled={busy} />
+              <label className="flex items-start gap-2 text-[13px] text-ink">
+                <input
+                  type="checkbox"
+                  checked={temporary}
+                  disabled={busy}
+                  onChange={(e) => setTemporary(e.target.checked)}
+                  className="mt-0.5 size-4 accent-[var(--color-brand)]"
+                />
+                <span>
+                  Temporary: delete when I sign out
+                  <span className="block text-[12px] text-ink-muted">These documents, their extracted text, chunks and vectors are removed when this session ends. Other documents are not affected.</span>
+                </span>
+              </label>
+              {files.length > 0 && scopeMissing && (
+                <p className="text-[12px] text-ink-muted" role="note">
+                  Choose the knowledge domain these documents belong to, or “Unclassified” if you're not sure.
+                </p>
+              )}
             </>
           )}
         </div>
 
         <DialogFooter>
-          {phase.kind === "done" ? (
+          {phase.kind === "processing" ? (
+            <>
+              <span className="mr-auto text-[12px] text-ink-muted">Processing continues if you close this window.</span>
+              <Button variant="outline" asChild><Link to={`/pipeline/jobs/${phase.jobId}`} onClick={() => onOpenChange(false)}>View job</Link></Button>
+              <Button onClick={() => onOpenChange(false)}>Close</Button>
+            </>
+          ) : phase.kind === "done" ? (
             <>
               <Button variant="outline" onClick={() => setPhase({ kind: "select" })}>Upload more</Button>
               <Button onClick={() => onOpenChange(false)}>Done</Button>
@@ -200,26 +246,88 @@ function SendingState({ progress, fileCount }: { progress: UploadProgress; fileC
         </div>
         <div>
           <p className="text-[14px] font-medium text-ink">
-            {uploading ? `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}…` : "Indexing on the server…"}
+            {uploading ? `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}…` : "Storing and queuing…"}
           </p>
           <p className="text-[12.5px] text-ink-muted">
             {uploading
               ? `${formatBytes(progress.loaded)} of ${formatBytes(progress.total)} sent`
-              : "Parsing, chunking, embedding and verifying. Results appear when the job finishes."}
+              : "Saving the files and queuing them for processing."}
           </p>
         </div>
       </div>
       {uploading ? <ProgressBar value={pct} label="Upload progress" /> : <IndeterminateBar label="Indexing in progress" />}
-      {!uploading && (
-        <p className="mt-4 text-[12px] text-ink-muted">
-          Ingestion runs synchronously, so there is no per-stage progress to show while it works. Keep this window open.
+    </div>
+  );
+}
+
+/** Final per-file results: the job's item states, keeping what only the upload response knew. */
+function mergeItems(uploaded: UploadItem[], job: JobDetail): UploadItem[] {
+  return [...job.items].sort((a, b) => a.position - b.position).map((item, i) => ({
+    ...uploaded[i],
+    filename: item.filename, outcome: item.outcome, status: item.status, document_id: item.document_id,
+    document_version_id: item.document_version_id, error: item.error, error_code: item.error_code,
+  }));
+}
+
+/** Live per-file progress of a queued upload, polled from the job until it finishes. */
+function JobProgress({ jobId, items, onFinished }: { jobId: string; items: UploadItem[]; onFinished: (job: JobDetail) => void }) {
+  const job = useJob(jobId);
+  const finished = job.data && !ACTIVE_JOB_STATUSES.has(job.data.status) ? job.data : null;
+  React.useEffect(() => {
+    if (finished) onFinished(finished);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finished?.status]);
+
+  const d = job.data;
+  const rows = d ? [...d.items].sort((a, b) => a.position - b.position) : null;
+  const waiting = d?.status === "queued";
+  return (
+    <div className="space-y-4" aria-live="polite">
+      <div className="flex items-center gap-3">
+        <div className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand"><Loader2 className="size-5 animate-spin" /></div>
+        <div className="min-w-0">
+          <p className="text-[14px] font-medium text-ink">
+            {!d ? "Queued" : waiting ? (d.next_attempt_at ? "Retrying automatically…" : "Waiting for the ingestion worker…") : `Processing · attempt ${d.attempts} of ${d.max_attempts}`}
+          </p>
+          <p className="text-[12.5px] text-ink-muted">Files are stored. Parsing, chunking, embedding and verification run in the background.</p>
+        </div>
+      </div>
+      {job.isError && <Banner tone="warn" title="Can't load progress right now"><ApiErrorText error={job.error} /></Banner>}
+      <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Processing progress">
+        {(rows ?? items).map((item, i) => {
+          const stage = rows ? (rows[i].current_stage ?? null) : null;
+          return (
+            <li key={`${item.filename}-${i}`} className="flex items-center gap-3 px-3.5 py-2.5">
+              <FileTypeIcon fileType={fileExtension(item.filename)} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-medium text-ink">{item.filename}</p>
+                <p className="text-[12px] text-ink-muted">
+                  {item.status === "running" && stage ? `${STAGE_LABEL[stage] ?? stage}…` : item.status === "queued" ? "Waiting" : (item.error ?? "")}
+                </p>
+              </div>
+              <StatusBadge meta={statusMeta(ITEM_STATUS, item.status)} size="sm" />
+            </li>
+          );
+        })}
+      </ul>
+      {waiting && !d?.next_attempt_at && (
+        <p className="text-[12px] text-ink-muted">
+          If this does not start, the worker may not be running: start it with <code>python -m smartdocs_ai.worker</code>.
         </p>
       )}
     </div>
   );
 }
 
-export function UploadResults({ jobId, jobStatus, items, onClose }: { jobId: string; jobStatus: string; items: UploadItem[]; onClose?: () => void }) {
+const SCOPE_RESULT: Record<string, (scope: string | null) => string> = {
+  applied: (scope) => (scope ? `Classified under ${scope}` : "Classified with the chosen domain"),
+  kept_existing: () => "New version: the document's existing classification was kept",
+  not_applied: () => "Not classified (no new document was created)",
+};
+
+export function UploadResults({ jobId, jobStatus, items, scope = null, onClose }: {
+  jobId: string; jobStatus: string; items: UploadItem[]; scope?: string | null; onClose?: () => void;
+}) {
   const succeeded = items.filter((i) => i.status === "succeeded").length;
   const duplicates = items.filter((i) => i.status === "duplicate").length;
   const failed = items.filter((i) => i.status === "failed").length;
@@ -253,6 +361,11 @@ export function UploadResults({ jobId, jobStatus, items, onClose }: { jobId: str
                 {item.version_number != null && <span className="text-[12px] text-ink-muted">v{item.version_number}</span>}
               </div>
               <p className="mt-0.5 text-[12px] text-ink-muted">{item.outcome ? OUTCOME_LABEL[item.outcome] ?? item.outcome : "Not processed"}</p>
+              {item.classification ? (
+                <p className="mt-0.5 text-[12px] text-ink-secondary">{SCOPE_RESULT[item.classification]?.(scope) ?? item.classification}</p>
+              ) : item.outcome === "created" ? (
+                <p className="mt-0.5 text-[12px] text-ink-muted">Unclassified</p>
+              ) : null}
               {item.error && (
                 <p className="mt-1.5 text-[12.5px] text-bad-ink">
                   {item.error} {item.error_code && <ErrorCode code={item.error_code} className="ml-1" />}

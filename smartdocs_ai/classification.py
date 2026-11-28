@@ -166,6 +166,59 @@ class ClassificationService:
             ).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(limit)
         ))
 
+    # ================================================================== upload scope
+
+    def resolve_upload_scope(self, primary_domain_id: str | None, subdomain_id: str | None) -> str | None:
+        """Validate an uploader's scope choice and return the domain to assign as primary: the
+        subdomain when one is chosen (it implies its parent), else the top-level domain; ``None`` =
+        unclassified. Runs before anything is stored, so an invalid choice rejects the whole upload.
+
+        Rules: the primary must be a top-level domain of *this* tenant (other tenants' IDs are
+        indistinguishable from unknown ones); a subdomain needs a primary and must sit under it; both
+        must be enabled, including every ancestor."""
+        primary_domain_id = (primary_domain_id or "").strip() or None
+        subdomain_id = (subdomain_id or "").strip() or None
+        if primary_domain_id is None:
+            if subdomain_id is not None:
+                raise AppError("Choose the primary knowledge domain before a subdomain", code="subdomain_without_primary")
+            return None
+        domains = self.taxonomy.domains()
+        by_id = {d.id: d for d in domains}
+        info = self.taxonomy.domain_tree_info(domains)
+        for did in filter(None, (primary_domain_id, subdomain_id)):
+            if did not in by_id:
+                raise AppError(f"Knowledge domain {did} does not exist in this workspace", code="invalid_domain",
+                               domain_id=did)
+        primary = by_id[primary_domain_id]
+        if primary.parent_id is not None:
+            raise AppError(f"{primary.name!r} is a subdomain; choose a top-level domain as the primary domain",
+                           code="primary_not_top_level", domain_id=primary.id)
+        chosen = primary
+        if subdomain_id is not None:
+            if subdomain_id == primary_domain_id or primary_domain_id not in self._ancestors(by_id, subdomain_id):
+                raise AppError(f"{by_id[subdomain_id].name!r} is not a subdomain of {primary.name!r}",
+                               code="invalid_subdomain", domain_id=subdomain_id)
+            chosen = by_id[subdomain_id]
+        if not info[chosen.id]["effective_enabled"]:
+            raise AppError(f"Knowledge domain {chosen.name!r} is disabled", code="domain_disabled", domain_id=chosen.id)
+        return chosen.id
+
+    @staticmethod
+    def _ancestors(by_id: dict[str, KnowledgeDomain], domain_id: str) -> list[str]:
+        out, seen, current = [], set(), by_id.get(domain_id)
+        while current is not None and current.parent_id and current.parent_id not in seen:
+            seen.add(current.parent_id)
+            out.append(current.parent_id)
+            current = by_id.get(current.parent_id)
+        return out
+
+    def apply_upload_scope(self, document_id: str, domain_id: str) -> None:
+        """Classify a *newly created* document with the uploader's (already validated) scope, with
+        provenance ``source=upload``. The caller guarantees the document is new, so no existing
+        classification is ever overwritten."""
+        self.update(document_id, {"domains": [{"domain_id": domain_id, "role": ClassificationRole.PRIMARY}]},
+                    source=ClassificationSource.UPLOAD)
+
     # ================================================================== writes
 
     def update(self, document_id: str, changes: dict[str, Any], source: str = ClassificationSource.MANUAL) -> dict[str, Any]:

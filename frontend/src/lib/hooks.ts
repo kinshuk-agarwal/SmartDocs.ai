@@ -3,6 +3,7 @@ import * as React from "react";
 
 import { ApiError } from "./api/client";
 import { api, CLASSIFICATION_QUERY_ROOTS, CONTENT_QUERY_ROOTS, qk } from "./api/endpoints";
+import { ACTIVE_JOB_STATUSES } from "./status";
 import type {
   ChunkListParams, ClassificationUpdate, DocumentListParams, JobListParams, ParentListParams,
 } from "./api/types";
@@ -50,8 +51,13 @@ export function useJobs(params: JobListParams) {
   return useQuery({ queryKey: qk.jobs(params), queryFn: ({ signal }) => api.listJobs(params, signal), placeholderData: keepPreviousData });
 }
 
+/** One job. While it is queued or running it is re-fetched every 1.5 s, so progress shows live. */
 export function useJob(id: string) {
-  return useQuery({ queryKey: qk.job(id), queryFn: ({ signal }) => api.getJob(id, signal) });
+  return useQuery({
+    queryKey: qk.job(id),
+    queryFn: ({ signal }) => api.getJob(id, signal),
+    refetchInterval: (query) => (query.state.data && ACTIVE_JOB_STATUSES.has(query.state.data.status) ? 1500 : false),
+  });
 }
 
 export function useMetrics() {
@@ -67,6 +73,19 @@ export function useIndexStats(verify = false, enabled = true) {
     queryFn: ({ signal }) => api.indexStats(verify, signal),
     enabled,
     staleTime: verify ? 0 : 15_000,
+  });
+}
+
+/** Live service topology; refreshes itself at the interval the server suggests (15 s). */
+export function useTopology() {
+  const allowed = useViewer().canViewAnalytics;
+  return useQuery({
+    queryKey: qk.topology,
+    queryFn: ({ signal }) => api.systemTopology(signal),
+    enabled: allowed,
+    staleTime: 0,
+    refetchInterval: (query) => (query.state.data?.refresh_seconds ?? 15) * 1000,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -98,6 +117,37 @@ export function useRetryJob() {
   return useMutation({ mutationFn: (id: string) => api.retryJob(id), onSettled: invalidate });
 }
 
+export function useEvalDatasets() {
+  return useQuery({ queryKey: qk.evalDatasets, queryFn: ({ signal }) => api.evalDatasets(signal) });
+}
+
+export function useEvaluations(limit: number, offset: number) {
+  return useQuery({
+    queryKey: qk.evaluations(limit, offset),
+    queryFn: ({ signal }) => api.listEvaluations(limit, offset, signal),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useEvaluation(id: string | null) {
+  return useQuery({
+    queryKey: qk.evaluation(id ?? ""),
+    queryFn: ({ signal }) => api.getEvaluation(id!, signal),
+    enabled: !!id,
+  });
+}
+
+/** Runs a dataset synchronously; the result is the finished run. A failed run is stored too. */
+export function useRunEvaluation() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ dataset, allowUnverified }: { dataset: string; allowUnverified: boolean }) =>
+      api.runEvaluation(dataset, allowUnverified),
+    onSuccess: (run) => client.setQueryData(qk.evaluation(run.id), run),
+    onSettled: () => client.invalidateQueries({ queryKey: ["evaluation", "runs"] }),
+  });
+}
+
 /** The signed-in session (user, active workspace, role, permissions). 401 => not signed in. */
 export function useSession() {
   return useQuery({
@@ -120,13 +170,12 @@ export function useViewer() {
   const data = session.data;
   const permissions = React.useMemo(() => new Set<string>(data?.permissions ?? []), [data]);
   const can = React.useCallback((p: PermissionName) => permissions.has(p), [permissions]);
-  const ownerMode = data?.document_visibility === "owner";
   const isAdmin = data?.role === "tenant_admin";
-  /** Reindex / replace / delete: in owner mode only the uploader and tenant admins. */
+  /** Reindex / replace / delete: only the uploader and tenant admins. */
   const canChangeDocument = React.useCallback(
     (doc: { owner_user_id?: string | null }) =>
-      permissions.has("manage_documents") && (!ownerMode || isAdmin || doc.owner_user_id === data?.user.id),
-    [permissions, ownerMode, isAdmin, data],
+      permissions.has("manage_documents") && (isAdmin || doc.owner_user_id === data?.user.id),
+    [permissions, isAdmin, data],
   );
   return {
     session: data,
@@ -138,7 +187,6 @@ export function useViewer() {
     canManageDocuments: permissions.has("manage_documents"),
     canManageAccess: permissions.has("manage_access"),
     canViewAnalytics: permissions.has("view_analytics"),
-    ownerMode,
     canChangeDocument,
   };
 }

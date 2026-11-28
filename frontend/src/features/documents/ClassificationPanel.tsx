@@ -1,5 +1,6 @@
 /**
- * Document classification editor: knowledge domains (several, optional primary), document type,
+ * Document classification editor: the primary knowledge scope (usually chosen at upload), optional
+ * secondary domains, document type,
  * external ID, custom metadata and the needs-classification flag, with provenance and history.
  * Saving sends one PATCH; the server patches vector metadata in place (no re-indexing).
  */
@@ -79,7 +80,9 @@ export function ClassificationPanel({ doc }: { doc: DocumentDetail }) {
     return <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"><Skeleton className="h-96" /><Skeleton className="h-72" /></div>;
   }
   return (
-    <Editor
+    <div className="space-y-5">
+      <ScopeSummary classification={classification.data} />
+      <Editor
       // Re-initialise the form whenever the server's classification changes.
       key={`${classification.data.revision}-${classification.dataUpdatedAt}`}
       doc={doc}
@@ -89,7 +92,35 @@ export function ClassificationPanel({ doc }: { doc: DocumentDetail }) {
       fields={fields.data.fields}
       readOnly={!canClassify || deleted}
       canManageTaxonomy={canManageTaxonomy}
-    />
+      />
+    </div>
+  );
+}
+
+/** The document's assigned scope at a glance: primary domain path and its provenance. */
+function ScopeSummary({ classification }: { classification: ClassificationOut }) {
+  const primary = classification.domains.find((d) => d.role === "primary");
+  const secondary = classification.domains.filter((d) => d.role !== "primary").length;
+  return (
+    <Card className="px-5 py-4" aria-label="Assigned classification">
+      <p className="text-[12px] font-medium uppercase tracking-wide text-ink-muted">Primary knowledge domain</p>
+      {primary ? (
+        <>
+          <p className="mt-1 text-[15px] font-medium text-ink">{primary.path.join(" › ")}</p>
+          <p className="mt-0.5 text-[12px] text-ink-muted">
+            {CLASSIFICATION_SOURCE_LABEL[primary.source] ?? primary.source} · {primary.assigned_by} · <Timestamp value={primary.assigned_at} />
+            {secondary > 0 && ` · ${secondary} secondary domain${secondary === 1 ? "" : "s"}`}
+          </p>
+        </>
+      ) : (
+        <p className="mt-1 text-[13.5px] text-ink-secondary">
+          {classification.domains.length === 0
+            ? "Unclassified — no knowledge domain has been assigned."
+            : `No primary domain · ${classification.domains.length} secondary domain${classification.domains.length === 1 ? "" : "s"}`}
+        </p>
+      )}
+      <p className="mt-2 text-[12px] text-ink-faint">Classification describes the document. It never changes who can read it.</p>
+    </Card>
   );
 }
 
@@ -149,7 +180,7 @@ function Editor({ doc, classification, domains, types, fields, readOnly, canMana
       <div className="space-y-5">
         <SectionCard
           title="Knowledge domains"
-          description="A document can belong to several domains. Mark one as primary if it helps; it's optional."
+          description="The primary domain is the document's main scope, usually chosen at upload. Further secondary domains are optional."
           actions={canManageTaxonomy ? <Button variant="ghost" size="sm" asChild><Link to="/taxonomy"><FolderTree /> Manage</Link></Button> : undefined}
           flush
         >

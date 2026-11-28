@@ -25,7 +25,7 @@ export function SettingsPage() {
               { label: "Name", value: s.viewer?.tenant_name ?? s.tenant_id },
               { label: "Signed in as", value: s.viewer?.actor },
               { label: "Your role", value: s.viewer ? ROLE_LABEL[s.viewer.role] : "—" },
-              { label: "Your knowledge access", value: s.viewer?.all_domains ? "All knowledge domains" : "Granted domains only" },
+              { label: "Your knowledge access", value: s.viewer?.all_domains ? "All documents" : "Own uploads and documents shared with you" },
               { label: "Ingestion", value: <Badge variant="muted" size="sm">{s.ingestion_mode}</Badge> },
               { label: "API version", value: s.app_version, mono: true },
             ]} />

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import re
+import uuid
 from dataclasses import replace
 from pathlib import Path
 
@@ -98,12 +100,33 @@ def make_embedder(embeddings: Embeddings, batch_size: int = 64, max_retries: int
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
+def database_url(tmp_path: Path):
+    """A fresh, empty database per test: SQLite by default. With SMARTDOCS_TEST_POSTGRES_URL set
+    (e.g. postgresql+psycopg://user@localhost:5432/postgres) every test gets its own PostgreSQL
+    database, created here and dropped afterwards, so the whole suite runs against PostgreSQL."""
+    admin = os.getenv("SMARTDOCS_TEST_POSTGRES_URL")
+    if not admin:
+        yield f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
+        return
+    from sqlalchemy import create_engine, text
+
+    name = f"sd_test_{uuid.uuid4().hex[:12]}"
+    engine = create_engine(admin, isolation_level="AUTOCOMMIT")
+    with engine.connect() as conn:
+        conn.execute(text(f'CREATE DATABASE "{name}"'))
+    yield f"{admin.rsplit('/', 1)[0]}/{name}"
+    with engine.connect() as conn:
+        conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    engine.dispose()
+
+
+@pytest.fixture
+def settings(tmp_path: Path, database_url: str) -> Settings:
     base = Settings.from_env()
     return replace(
         base,
         data_dir=tmp_path / "data",
-        database_url=f"sqlite:///{(tmp_path / 'test.db').as_posix()}",
+        database_url=database_url,
         auto_migrate=True,
         chroma_persist_dir=tmp_path / "chroma",
         index_version="v2",
@@ -132,11 +155,17 @@ def settings(tmp_path: Path) -> Settings:
         login_lockout_minutes=5,
         bootstrap_admin_email=None,
         bootstrap_admin_password=None,
-        # Phase 4 suites exercise domain-based access; owner visibility is covered by test_ownership.
-        document_visibility="domain",
         embed_batch_size=64,
         embed_max_retries=1,
         embed_retry_backoff_seconds=0,
+        # The request runs the worker code itself, so API tests see finished jobs. Worker behaviour
+        # (queueing, claiming, leases, automatic retries) is covered by tests/test_worker.py.
+        ingestion_mode="inline",
+        ingestion_max_attempts=1,
+        ingestion_retry_backoff_seconds=0,
+        # The keyword test embedder's distances are not on a real model's scale, so the distance leg of
+        # the evidence check is off for legacy suites; tests/test_orchestration.py covers it.
+        evidence_max_distance=2.0,
     )
 
 

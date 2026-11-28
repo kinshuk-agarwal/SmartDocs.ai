@@ -6,7 +6,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Sequence
+from typing import Callable, Sequence
 
 from langchain_core.embeddings import Embeddings
 
@@ -57,9 +57,12 @@ class EmbeddingService:
     def embed_query(self, text: str) -> list[float]:
         return list(self.embeddings.embed_query(text))
 
-    def embed_texts(self, texts: Sequence[str]) -> EmbeddingOutcome:
+    def embed_texts(self, texts: Sequence[str], on_batch: Callable[[], None] | None = None) -> EmbeddingOutcome:
+        """``on_batch`` is called before each batch (the worker renews its job lease there)."""
         outcome = EmbeddingOutcome(vectors=[None] * len(texts))
         for start in range(0, len(texts), self.batch_size):
+            if on_batch is not None:
+                on_batch()
             batch = list(texts[start : start + self.batch_size])
             for attempt in range(self.max_retries + 1):
                 outcome.attempts += len(batch)

@@ -12,11 +12,15 @@ Architecture
 - **SQL database (system of record)**: tenants, documents, document versions, parent and child
   chunks (including their text), per-chunk index records, ingestion jobs / items / stages, the
   tenant's taxonomy (knowledge domains, document types, metadata fields), document classifications
-  and audit events. SQLite locally via SQLAlchemy 2 + Alembic; the schema is PostgreSQL-compatible.
+  and audit events, plus each version's stored extraction (pages and detected structure). SQLite by
+  default, PostgreSQL supported (the full test suite runs on both); SQLAlchemy 2 + Alembic.
 - **Chroma (retrieval index)**: one collection per index version (`smartdocs_chunks_v2`), bound to
   one embedding model. Every vector is a child chunk with an explicit, deterministic ID and a matching
   SQL row; its metadata carries the document's taxonomy references (IDs only). Retrieval results are
-  hydrated from SQL, so only live, current, verified chunks are ever cited.
+  hydrated from SQL, so only live, current, verified chunks are ever cited. Embedded by default; a
+  Chroma server (`chroma run`) when the API and a worker run as separate processes.
+- **Ingestion worker** (`python -m smartdocs_ai.worker`): processes queued uploads. The database is
+  the queue; no broker.
 
 ```
 smartdocs_ai/
@@ -25,20 +29,28 @@ smartdocs_ai/
   principal.py       Who is calling and what their role allows (single-workspace: configured)
   db/                SQLAlchemy models, session, Alembic helpers
   migrations/        Alembic migration scripts
-  ingestion.py       Upload / version / reindex / retry / delete pipeline with stage tracking
+  ingestion.py       Upload / version / reindex / retry / delete pipeline, job queue (claim, lease, retry)
+  worker.py          Background ingestion worker (python -m smartdocs_ai.worker)
   chunking.py        Parent-child (default) and flat chunking, stable chunk IDs
   taxonomy.py        Knowledge domains, starter templates, document types, metadata fields
   classification.py  Document classification, provenance, in-place vector metadata sync
-  rag_pipeline.py    Parsing, retrieve-then-generate QA
+  rag_pipeline.py    Parsing, adaptive retrieval (dense / BM25 / RRF), grounded answer generation
+  hybrid.py          BM25 index cache, query router, reciprocal rank fusion
+  orchestration.py   Intent detection, clarification, evidence check, GraphRAG hand-off
+  graph.py           Knowledge graph: evidence-backed entity/relation extraction, NetworkX traversal
+  health.py          Service topology: live probes and recorded activity per component
+  evaluation.py      Retrieval evaluation runs (eval_dataset.py, eval_metrics.py)
   embedding.py       Batched embedding with retries and honest accounting
   vector_store.py    Chroma collection wrapper (explicit IDs, verification, metadata patches)
   queries.py         Read-side queries: documents, chunks, jobs, metrics, index stats
   schemas.py         Pydantic request / response models
   uploads.py         Filename sanitising, upload validation, safe storage
-  cli.py             migrate / status / import-files / recover / rechunk
+  cli.py             migrate / status / import-files / recover / rechunk / copy-database / build-graph /
+                     purge-temporary / evaluate / create-tenant / create-user / set-password
 frontend/            React + TypeScript web app (Vite, Tailwind CSS, shadcn/ui, React Router, TanStack Query)
   src/lib/api/       Typed API client; schema.d.ts is generated from the backend's OpenAPI spec
-  src/features/      Overview, Ask, Documents, Pipeline, Index & Storage, Taxonomy, Settings
+  src/features/      Overview, Ask, History, Documents, Pipeline, System health, Evaluation, Taxonomy,
+                     Members, Settings
   e2e/               Playwright tests against the real backend
 tests/               pytest suite (no network, no API keys required)
 ```
@@ -65,11 +77,24 @@ creates that admin only while the database has no accounts (change the password 
 
 Run
 ---
+Normal setup (`INGESTION_MODE=worker`, as in `.env.example`): uploads return immediately and a
+background worker processes them; the web app shows each file's stage live. The worker is a separate
+process, so the vector index is a Chroma server both processes share (measured: an embedded Chroma
+index in one process does not see vectors another process writes, and its searches fail). With
+`INGESTION_MODE=worker`, `CHROMA_HOST=localhost`, `CHROMA_PORT=8001` in `.env`:
 ```powershell
-uvicorn smartdocs_ai.main:app --reload --port 8000     # API (applies migrations if AUTO_MIGRATE=true)
-cd frontend; npm run dev                               # web app on http://localhost:5173 (second terminal)
+chroma run --path storage/chroma --port 8001           # vector index server (same data as the embedded index)
+uvicorn smartdocs_ai.main:app --reload --port 8000     # API: stores files, queues jobs (applies migrations if AUTO_MIGRATE=true)
+python -m smartdocs_ai.worker                          # worker: parse -> ... -> verify (run several if you like)
+cd frontend; npm run dev                               # web app on http://localhost:5173
 python -m smartdocs_ai.cli status                      # DB revision + SQL/Chroma consistency check
 ```
+`python -m smartdocs_ai.worker --once` processes a single job and exits.
+
+One process instead (`INGESTION_MODE=inline`, and no `CHROMA_HOST`): uploads are indexed inside the
+request, with an embedded Chroma index; only the API and the web app run. When `INGESTION_MODE` is
+not set, it is `worker` if `CHROMA_HOST` is set and `inline` otherwise. The API logs an error at
+startup if it is set to `worker` without `CHROMA_HOST`, since no worker could process its queue.
 The web app calls `/api/...`; Vite proxies that to `http://127.0.0.1:8000` (override with
 `SMARTDOCS_API_TARGET`). For a production build run `npm run build`, then `npm run preview`
 (port 4173), or serve `frontend/dist` behind a reverse proxy that forwards `/api` to the API.
@@ -104,8 +129,18 @@ alembic upgrade head                                       # equivalent, using a
 alembic revision --autogenerate -m "describe change"       # after changing db/models.py
 alembic downgrade -1
 ```
-`DATABASE_URL` selects the database (default `sqlite:///storage/smartdocs.db`). For PostgreSQL,
-install a driver (e.g. `psycopg[binary]`) and set `DATABASE_URL=postgresql+psycopg://...`.
+`DATABASE_URL` selects the database (default `sqlite:///storage/smartdocs.db`). PostgreSQL:
+`DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/smartdocs` (driver included). It is
+recommended with a worker (two processes writing one SQLite file works through WAL and busy
+timeouts, but PostgreSQL is built for it). Move existing data into an empty PostgreSQL database:
+```powershell
+python -m smartdocs_ai.cli copy-database --target postgresql+psycopg://user:password@localhost:5432/smartdocs
+```
+The source must be at the current revision; the target is migrated first, must be empty, is filled
+in one transaction, and every table's row count is compared afterwards. Chroma and stored files are
+unchanged (chunk IDs are copied as they are). Run the test suite against PostgreSQL with
+`SMARTDOCS_TEST_POSTGRES_URL=postgresql+psycopg://user@localhost:5432/postgres pytest` (each test
+creates and drops its own database).
 
 Ingestion model
 ---------------
@@ -116,18 +151,36 @@ Ingestion model
   re-embedded, even under a different filename.
 - Each upload runs as an **ingestion job**. Each file passes through recorded stages:
   `store → parse → chunk → persist_chunks → embed → index → verify`. Every vector write is
-  verified by reading the IDs back from Chroma.
+  verified by reading the IDs back from Chroma. `store` happens in the upload request; the job is
+  then `queued` (it is `receiving` while files are still being stored, so no worker can start it early).
+- **Workers** claim a queued job with a conditional UPDATE (exactly one wins, on SQLite and
+  PostgreSQL) and hold a lease (`WORKER_LEASE_SECONDS`, default 120) that a background thread
+  renews every third of the lease, so no single step (a large PDF, a slow model call) is limited by
+  it. If a worker dies, its lease expires and another worker takes the job over; a worker that finds
+  its job was taken over (its lease lapsed, e.g. during a database outage) stops without writing
+  anything more for it. A job that kills its worker on every attempt is stopped (`interrupted`)
+  instead of looping.
+- **Retries**: transient failures (embedding provider, vector index) are retried automatically
+  (`INGESTION_MAX_ATTEMPTS`, default 3, with doubling backoff from `INGESTION_RETRY_BACKOFF_SECONDS`).
+  Permanent ones (corrupt file, no text) are not. A retry **resumes**: the stored extraction is
+  reused (no re-parsing) and vectors already written and verified are not embedded again.
 - A batch can **partially fail**: good files are indexed, failed ones are recorded with an error
-  code. Failed or interrupted jobs can be retried. Jobs left running by a crash are marked
-  `interrupted` at the next startup.
+  code, and failed or interrupted jobs can be retried manually. In inline mode, jobs left running by
+  a crash are marked `interrupted` at the next startup; in worker mode the API leaves the queue alone.
 - Job metrics (documents, pages, characters, chunks, embedding attempts / successes / failures,
   vectors written / verified, model, dimensions, duration, retries) are computed from persisted
   rows when the job finishes.
 
 Parent-child chunking
 ---------------------
-A document version is chunked like a notebook: **parent chunks** are sections (≈ 2,000 tokens),
+A document version is chunked like a notebook: **parent chunks** are the document's sections,
 **child chunks** are passages (≈ 400 tokens, 50 tokens overlap) inside one parent.
+
+- Parents follow the headings found in the text (Markdown `#` headings; for PDFs and plain text,
+  stand-alone heading lines, levels from numbering such as `2.3.1`). A section longer than
+  `PARENT_CHUNK_TOKENS` is split into several parents that keep its heading; a heading with almost
+  no text under it joins the next section. Without detectable headings, parents are size-bounded.
+- Every parent and child records its heading path (`section_path`, e.g. `["2. Planning", "2.3 Roles"]`).
 
 - Both are stored in SQL with their canonical text, version, character offsets (`start_index` /
   `end_index` in the version's extracted text), pages or CSV rows, and Markdown section titles.
@@ -210,7 +263,7 @@ New workspaces: `python -m smartdocs_ai.cli create-tenant ID --name "Name"`.
 | Upload, reindex, delete, retry; classify documents | yes | yes (permitted documents) | - |
 | Ingestion jobs | all | started by them or fully permitted | - |
 | Edit domain content (name, description, aliases) and add subdomains | yes | within granted domains | - |
-| Analytics (Overview, Index & Storage, metrics) | yes | with all-domains access | - |
+| Analytics (Overview, System health, Evaluation, metrics) | yes | with all-domains access | - |
 | Taxonomy structure, templates, document types, metadata fields | yes | - | - |
 | Members, roles, domain grants, document overrides, everyone's queries | yes | - | - |
 
@@ -253,8 +306,10 @@ API
 ---
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/add_docs` | Upload files (multipart `files`) |
-| GET | `/ask?query=&k=[&document_id=&domain_id=]` | Answer from the documents the user may read, with sources, knowledge areas and a trace |
+| POST | `/add_docs` | Upload files (multipart `files`; optional `primary_domain_id`, `subdomain_id`; `temporary=true` for a temporary upload) |
+| GET | `/ask?query=&k=[&document_id=&domain_id=]` | Answer from the documents the user may read, with sources, intent, clarification, evidence check, graph facts, knowledge areas and a trace |
+| GET | `/system/topology` | Live health of every component and the ingestion / query data flows (analytics) |
+| GET / POST | `/evaluations`, `/evaluations/{id}`, `/evaluations/datasets` | Retrieval evaluation runs and datasets (analytics) |
 | GET | `/system/info` | Client-safe configuration: models, index, limits (no paths or secrets) |
 | GET | `/store_info` | Vector count for the active tenant in the active collection |
 | GET | `/cluster_summary?k=&labels=` | Topic clusters over served chunks |
@@ -280,7 +335,7 @@ API
 | GET / POST / PATCH / DELETE | `/taxonomy/document-types[/{id}]` | Document types (writes: admin) |
 | GET / POST / PATCH / DELETE | `/taxonomy/metadata-fields[/{id}]` | Custom metadata fields (writes: admin) |
 | GET | `/documents/{id}` | Document detail with version history |
-| DELETE | `/documents/{id}` | Delete vectors, chunks and files (keeps a tombstone and audit record) |
+| DELETE | `/documents/{id}` | Delete vectors, chunks, extracted text, graph evidence and files (keeps a tombstone and audit record) |
 | POST | `/documents/{id}/reindex` | Re-run the pipeline for the current version |
 | GET | `/ingestion/jobs?limit=50&offset=0[&status=]`, `/ingestion/jobs/{id}` | Job list (newest first; `limit` ≤ 500; returns `total`) and job status, items, stages, metrics |
 | POST | `/ingestion/jobs/{id}/retry` | Retry failed items of a failed or interrupted job |
@@ -340,8 +395,61 @@ Chunk enrichment and answer context
   the domains of the documents the answer used, and accepts `domain_id` to search one area (and its
   subdomains) only. Both are limited to the domains the user may see.
 
-Known limitations (Phase 4)
----------------------------
+Retrieval, orchestration and GraphRAG
+-------------------------------------
+- **Adaptive hybrid retrieval** (`RETRIEVAL_STRATEGY=adaptive`, the default; or `semantic`,
+  `keyword`, `hybrid`): a deterministic router sends identifier-like questions (codes, file names,
+  quoted phrases) to BM25, multi-part questions to dense + BM25 fused with reciprocal rank fusion
+  (k = 60), and everything else to dense search. A keyword search that matches nothing falls back to
+  dense. The BM25 index is built in memory per workspace and rebuilt when the served chunks change.
+  Authorization is applied to both searches and again when candidates are hydrated from SQL.
+- **Query orchestration** (no model calls): questions are classified as factual, identifier,
+  summary, comparison, relationship, ambiguous or out of scope. Ambiguous questions get a
+  clarification (e.g. which document) instead of a guess. An evidence check refuses to answer when the
+  passages do not cover the question (`EVIDENCE_MIN_TERM_COVERAGE`, `EVIDENCE_MAX_DISTANCE`).
+  Every answer cites numbered excerpts; citations point at documents the user may read.
+- **GraphRAG**: ingestion extracts entities (applications, systems, technologies, organizations, APIs,
+  policies, processes) and relations (depends on, integrates with, manages, uses, belongs to, ...)
+  sentence by sentence, **only when a sentence states the relation explicitly** (negations are
+  skipped). Each relation keeps the document, page, passage and exact sentence that state it.
+  Entities are resolved across documents by normalised name and defined abbreviations
+  ("Site Reliability Engineering (SRE)"). For relationship questions, or questions naming two or
+  more known entities, the graph the user may read is loaded into NetworkX and the shortest paths
+  (up to 3 hops) between the named entities become facts given to the model with the excerpts that
+  state them. With no path, the question falls back to hybrid retrieval. Existing documents get graph
+  data when re-indexed or with `python -m smartdocs_ai.cli build-graph`.
+- **Retrieval evaluation** (Evaluation page, `cli evaluate`): labelled datasets in
+  `evaluation/datasets/` are run through retrieval only and scored. The bundled seed dataset is a
+  small, preliminary smoke test, not a benchmark.
+
+System health
+-------------
+The **System health** page (analytics permission) draws the ingestion and query pipelines as a live
+service topology. Every component's status comes from runtime evidence, refreshed every 15 seconds:
+live probes (`SELECT 1` and the schema revision, Chroma counts and SQL/Chroma consistency, an
+embedding of a short text, Ollama's model list, BM25/RRF/NetworkX self-tests) and the last 24 hours
+of recorded activity (ingestion stages, question logs and their traces, job leases, worker
+heartbeats). Statuses: healthy, degraded (recent failures), failed (probe failed or last use failed),
+idle (nothing recent to judge) and inactive (optional component switched off or unused). A failed
+question records the component it failed in, so the right box turns red. Select a component for its
+checks, dependencies and recent errors; the SQL-vs-Chroma full verification is in the Chroma panel.
+Hosted LLM / embedding providers are not probed (each call is billed).
+
+Temporary uploads
+-----------------
+Tick **Temporary: delete when I sign out** in the upload dialog (API: `temporary=true`). A temporary
+document belongs to the sign-in session that uploaded it: when that session ends it is purged with
+its stored file, extracted text, parent and child chunks, graph evidence and Chroma vectors, and its
+rows are removed. Sign-out purges at once; sessions that end otherwise (expiry, idle timeout,
+revocation) are swept at the next sign-in, every 5 minutes by a running worker, or with
+`python -m smartdocs_ai.cli purge-temporary`. Only documents of that session are touched:
+permanent documents, other sessions of the same user and other users are never affected.
+Temporary uploads use their own filename namespace (they never become a new version of a permanent
+document) and are never matched as duplicates of other sessions' uploads. A document still being
+processed when its session ends is purged by the next sweep once it settles.
+
+Known limitations
+-----------------
 - Local accounts only: no SSO, no MFA, no e-mail verification or self-service password reset (admins reset
   passwords; accounts shared with other workspaces can only be changed by their owner).
 - Login throttling is in memory (per API process); sessions are server-side rows in SQL.
@@ -350,15 +458,43 @@ Known limitations (Phase 4)
 - Large permission sets are passed to the vector search as a document-ID list (fine for thousands of
   documents; a metadata-level filter would scale further).
 - Tenant-level analytics (counts) for all-domains knowledge managers include documents explicitly denied to them.
-- No automatic classification: documents start `unclassified` and are classified in the UI or API
-  (`source` records where an assignment came from). Uploads cannot carry a classification yet.
-- Retrieval is still dense-only (no hybrid search or reranking); knowledge-area detection is lexical
-  (names and aliases), so it does not catch synonyms that are not configured as aliases.
+- No automatic classification: documents start `unclassified` (or with the domain chosen at upload)
+  and are classified in the UI or API (`source` records where an assignment came from).
+- No reranking model; query routing, intent detection and knowledge-area detection are lexical rules
+  (names and aliases), so they do not catch synonyms that are not configured as aliases.
+- GraphRAG extraction is rule-based and favours precision over recall: relations need an explicit
+  verb phrase between two named things in one sentence; pronouns and implied relations are missed.
+- Query history keeps answers and source file names after a document (including a temporary one)
+  is deleted; the documents' text, chunks and vectors are gone.
+- Index statistics (sidebar card, System health) list a workspace's vector IDs from Chroma on each
+  refresh: fine for tens of thousands of vectors, slower beyond that.
+- The retrieval evaluation seed dataset is small and preliminary; there is no labelled benchmark of
+  the user's own corpus.
 - PDF cleanup and heading detection are heuristics; unusual layouts (multi-column, scanned) can still
   produce imperfect passages.
 - Custom metadata values are stored in SQL only (not copied into vector metadata).
 - Token sizes are approximate; a parent that is a single very long unbroken block can exceed its size.
 - Taxonomy edits are not versioned beyond the audit log (no undo).
+
+Hosting (Render + Vercel)
+------------------------
+- **Backend on Render**: `render.yaml` is a Blueprint (New > Blueprint, pick this repository). It
+  installs `requirements-render.txt` (no local embedding model) and uses OpenAI for answers and
+  embeddings. When creating it, enter `OPENAI_API_KEY`, `BOOTSTRAP_ADMIN_EMAIL` and
+  `BOOTSTRAP_ADMIN_PASSWORD` (at least 10 characters). On the free plan there is no persistent disk:
+  documents, chats and accounts other than the bootstrap admin are wiped on every restart or deploy,
+  and the service sleeps when idle (the first request takes about a minute).
+- **Frontend on Vercel**: import the repository with Root Directory `frontend`. `frontend/vercel.json`
+  proxies `/api/*` to `https://smartdocs-api.onrender.com`, so the app and the API share one origin
+  and the session cookie works without CORS. If Render gives the service a different URL, change it
+  there. Requests pass through Vercel's proxy, which limits request size (large uploads may fail).
+
+Upgrading to the current version
+--------------------------------
+Migrations `0006` (evaluation runs), `0007` (knowledge graph), `0008` (worker heartbeats) and `0009`
+(temporary documents) are additive: new tables and one nullable column, no table rebuilds. They run
+automatically with `AUTO_MIGRATE=true`, or with `python -m smartdocs_ai.cli migrate`. Run
+`python -m smartdocs_ai.cli build-graph` once to extract the knowledge graph of existing documents.
 
 Upgrading from Phase 0.1
 ------------------------

@@ -42,6 +42,30 @@ function setup(c: ClassificationOut, extra: Parameters<typeof mockApi>[0] = {}) 
   });
 }
 
+describe("Assigned classification summary", () => {
+  it("shows the primary scope chosen at upload, with who set it", async () => {
+    setup(classification({
+      status: "classified", revision: 1, indexed_revision: 1,
+      domains: [{
+        domain_id: "dom-apis", key: "architectural.apis_and_integrations", name: "APIs and integrations",
+        path: ["Architectural", "APIs and integrations"], enabled: true, role: "primary", source: "upload",
+        confidence: null, assigned_by: "mia@example.com", assigned_at: "2026-11-20T10:00:00Z", updated_at: "2026-11-20T10:00:00Z",
+      }],
+    }));
+    renderRoute("/documents/doc1?tab=classification");
+    const summary = await screen.findByLabelText("Assigned classification");
+    expect(within(summary).getByText("Architectural \u203a APIs and integrations")).toBeInTheDocument();
+    expect(within(summary).getByText(/Set at upload/)).toHaveTextContent("mia@example.com");
+    expect(within(summary).getByText(/never changes who can read it/)).toBeInTheDocument();
+  });
+
+  it("states plainly when a document is unclassified, or has only secondary domains", async () => {
+    setup(classification());
+    renderRoute("/documents/doc1?tab=classification");
+    expect(await within(await screen.findByLabelText("Assigned classification")).findByText(/Unclassified/)).toBeInTheDocument();
+  });
+});
+
 describe("Document classification", () => {
   it("assigns several domains with a primary, a type and metadata in one save", async () => {
     let body: Record<string, unknown> = {};

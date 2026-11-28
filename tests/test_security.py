@@ -1,4 +1,4 @@
-"""Phase 4: authentication, tenant isolation and domain-aware authorization."""
+"""Authentication, tenant isolation and authorization (explicit grants only, never classification)."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -54,11 +54,12 @@ def membership_id(client, email):
     return next(m["membership_id"] for m in client.get("/admin/members").json()["members"] if m["email"] == email)
 
 
-def grant(client, email, *scopes):
-    """scopes: domain keys, or (key, include_subdomains)."""
-    body = [{"domain_id": domain_id(client, s), "include_subdomains": True} if isinstance(s, str)
-            else {"domain_id": domain_id(client, s[0]), "include_subdomains": s[1]} for s in scopes]
-    r = client.put(f"/admin/members/{membership_id(client, email)}/scopes", json={"scopes": body})
+def share(client, document_id, email, effect="allow"):
+    """Set one member's explicit permission on a document (tenant admin), keeping the others."""
+    current = [e for e in client.get(f"/documents/{document_id}/access").json()["members"] if e["override"]]
+    entries = [{"membership_id": e["membership_id"], "effect": e["override"]} for e in current
+               if e["email"] != email] + [{"membership_id": membership_id(client, email), "effect": effect}]
+    r = client.put(f"/documents/{document_id}/access", json={"entries": entries})
     assert r.status_code == 200, r.text
 
 
@@ -69,7 +70,7 @@ def visible(c):
 # --------------------------------------------------------------------------- authentication
 
 
-PUBLIC = {("POST", "/auth/login"), ("POST", "/auth/logout"), ("GET", "/health")}
+PUBLIC = {("POST", "/auth/login"), ("POST", "/auth/logout"), ("POST", "/auth/register"), ("GET", "/health")}
 
 
 def test_every_api_route_requires_a_session(anon):
@@ -215,74 +216,78 @@ def test_users_with_several_memberships_switch_tenants(client, corpus, session_f
     c.__exit__(None, None, None)
 
 
-# --------------------------------------------------------------------------- domain-aware authorization
+# --------------------------------------------------------------------------- authorization (explicit grants only)
 
 
-def test_multi_classified_documents_need_every_domain(client, corpus, login_as):
+def test_members_see_only_their_uploads_and_explicit_shares(client, corpus, login_as):
     member = login_as("gil@example.com")
-    assert visible(member) == set()  # no grants, no tenant-wide access
-    grant(client, "gil@example.com", "architectural")
-    assert visible(member) == {corpus["arch"]}  # not "both" (arch + security), not unclassified
+    assert visible(member) == set()  # classified or not, nothing is readable without a grant
+    share(client, corpus["arch"], "gil@example.com")
+    assert visible(member) == {corpus["arch"]}
     r = member.get(f"/documents/{corpus['both']}")
     assert (r.status_code, r.json()["detail"]) == (404, f"Document {corpus['both']} not found")
-    grant(client, "gil@example.com", "architectural", "security_and_compliance")
-    assert visible(member) == {corpus["arch"], corpus["sec"], corpus["both"], corpus["iam"]}
-    grant(client, "gil@example.com", "architectural", "operational")
-    assert visible(member) == {corpus["arch"], corpus["ops"]}  # several domains, each document judged alone
-    listing = member.get("/documents").json()
-    assert listing["total"] == 2  # counts never include hidden documents
+    mine = add_doc(member, "gil-notes.txt", "Notes by Gil about the warehouse migration plan. " * 4)
+    assert visible(member) == {corpus["arch"], mine}  # uploaders always read their own documents
+    assert member.get("/documents").json()["total"] == 2  # counts never include hidden documents
 
 
-def test_subdomain_grants(client, corpus, login_as):
-    member = login_as("hal@example.com")
-    grant(client, "hal@example.com", ("security_and_compliance", False))
-    assert visible(member) == {corpus["sec"]}  # IAM is a subdomain: not covered
-    grant(client, "hal@example.com", ("security_and_compliance", True))
-    assert visible(member) == {corpus["sec"], corpus["iam"]}
-    grant(client, "hal@example.com", "security_and_compliance.identity_and_access_management")
-    assert visible(member) == {corpus["iam"]}  # a subdomain grant does not cover its parent
+def test_classification_never_changes_access(client, corpus, login_as, session_factory):
+    """Reclassifying a document - into any domain, several domains or none - never changes who can
+    read it. Legacy domain-scope rows (user_scopes) grant nothing either."""
+    from smartdocs_ai.db.models import UserScope
+
+    member = login_as("kai@example.com")
+    share(client, corpus["arch"], "kai@example.com")
+    before = visible(member)
+    assert before == {corpus["arch"]}
+    for domains in (["operational"], ["architectural", "security_and_compliance"], []):
+        for doc in (corpus["arch"], corpus["ops"]):
+            r = client.patch(f"/documents/{doc}/classification",
+                             json={"domains": [{"domain_id": domain_id(client, k)} for k in domains]})
+            assert r.status_code == 200, r.text
+        assert visible(member) == before, domains
+
+    with session_factory() as s:  # a scope row left over from the removed domain mode
+        s.add(UserScope(tenant_id="default", membership_id=membership_id(client, "kai@example.com"),
+                        domain_id=domain_id(client, "operational"), include_subdomains=True))
+        s.commit()
+    client.patch(f"/documents/{corpus['ops']}/classification",
+                 json={"domains": [{"domain_id": domain_id(client, "operational")}]})
+    assert visible(member) == before
+    assert member.get(f"/documents/{corpus['ops']}").status_code == 404
 
 
 def test_document_overrides(client, corpus, login_as):
     member = login_as("ivy@example.com")
     manager = login_as("jo@example.com", "knowledge_manager", all_domains=True)
-    grant(client, "ivy@example.com", "architectural", "security_and_compliance")
-    mid, jid = membership_id(client, "ivy@example.com"), membership_id(client, "jo@example.com")
+    mine = add_doc(member, "ivy.txt", "Handover checklist by Ivy for the payments rotation. " * 4)
 
-    r = client.put(f"/documents/{corpus['none']}/access", json={"entries": [{"membership_id": mid, "effect": "allow"}]})
-    assert r.status_code == 200
+    share(client, corpus["none"], "ivy@example.com")
     assert corpus["none"] in visible(member)  # explicit allow
-    client.put(f"/documents/{corpus['both']}/access", json={"entries": [
-        {"membership_id": mid, "effect": "deny"}, {"membership_id": jid, "effect": "deny"}]})
-    assert corpus["both"] not in visible(member)  # deny beats matching domains
-    assert corpus["both"] not in visible(manager)  # and beats tenant-wide access
+    assert visible(manager) >= set(corpus.values())  # explicit "access to all documents" grant
+    share(client, corpus["both"], "jo@example.com", "deny")
+    assert corpus["both"] not in visible(manager)  # deny beats access to all documents
     assert corpus["both"] in visible(client)  # tenant admins are never filtered
+    share(client, mine, "ivy@example.com", "deny")
+    assert mine in visible(member)  # an uploader can't be locked out of their own document
 
-    access = {e["email"]: e for e in client.get(f"/documents/{corpus['both']}/access").json()["members"]}
-    assert (access["ivy@example.com"]["can_read"], access["ivy@example.com"]["reason"]) == (False, "denied_override")
-    assert access[ADMIN_EMAIL]["reason"] == "tenant_admin"
-    explained = {e["email"]: e for e in client.get(f"/documents/{corpus['ops']}/access").json()["members"]}
-    assert explained["ivy@example.com"]["reason"] == "missing_domains"
-    assert [d["name"] for d in explained["ivy@example.com"]["missing_domains"]] == ["Operational"]
-    assert member.get(f"/documents/{corpus['both']}/access").status_code == 403  # admins only
+    def why(doc):
+        return {e["email"]: (e["can_read"], e["reason"]) for e in client.get(f"/documents/{doc}/access").json()["members"]}
 
-
-def test_classification_is_not_authorization(client, corpus, login_as):
-    """Reclassifying changes what a scoped member sees; the classification itself grants nothing."""
-    member = login_as("kai@example.com")
-    grant(client, "kai@example.com", "operational")
-    assert corpus["arch"] not in visible(member)
-    client.patch(f"/documents/{corpus['arch']}/classification",
-                 json={"domains": [{"domain_id": domain_id(client, "operational")}]})
-    assert corpus["arch"] in visible(member)
-    client.patch(f"/documents/{corpus['arch']}/classification", json={"domains": []})
-    assert corpus["arch"] not in visible(member)  # unclassified -> hidden from scoped members
+    assert why(corpus["none"])["ivy@example.com"] == (True, "allowed_override")
+    assert why(corpus["ops"])["ivy@example.com"] == (False, "not_shared")
+    assert why(corpus["both"])["jo@example.com"] == (False, "denied_override")
+    assert why(corpus["ops"])["jo@example.com"] == (True, "all_domains")
+    assert why(corpus["ops"])[ADMIN_EMAIL] == (True, "tenant_admin")
+    assert why(mine)["ivy@example.com"] == (True, "owner")
+    assert "Classification never" in client.get(f"/documents/{mine}/access").json()["policy"]
+    assert member.get(f"/documents/{mine}/access").status_code == 403  # admins only
 
 
 def test_retrieval_and_citations_only_use_readable_documents(client, corpus, login_as, overrides, settings):
     main.app.dependency_overrides[get_settings] = lambda: replace(settings, answer_context="parent")
     member = login_as("lee@example.com")
-    grant(client, "lee@example.com", "operational")
+    share(client, corpus["ops"], "lee@example.com")
     overrides.llm.answer = "Use the runbook [1]."
     body = member.get("/ask", params={"query": "billing service signing keys audit gateway", "k": 8}).json()
     docs = {sd["metadata"]["document_id"] for sd in body["source_documents"]}
@@ -292,6 +297,11 @@ def test_retrieval_and_citations_only_use_readable_documents(client, corpus, log
         assert hidden not in prompt  # nothing from a forbidden document reaches the model
     assert body["source_documents"][0]["metadata"]["context"] == "parent"
     assert body["trace"]["authorized"] == len(body["source_documents"][0]["metadata"]["matched_chunk_ids"])
+
+    # A knowledge-domain scope narrows retrieval; it never widens it to unreadable documents.
+    sec_scope = member.get("/ask", params={"query": "signing keys",
+                                           "domain_id": domain_id(client, "security_and_compliance")})
+    assert sec_scope.status_code == 200 and sec_scope.json()["source_documents"] == []
 
     # Asking for a hidden document is indistinguishable from asking for a missing one.
     hidden = member.get("/ask", params={"query": "keys", "document_id": corpus["sec"]})
@@ -309,7 +319,7 @@ def test_parent_expansion_stays_inside_the_authorized_version(client, login_as, 
     secret = add_doc(client, "secret.txt", ("Merger plan codename BLUEBIRD acquisition terms. " * 12), "business")
     public = add_doc(client, "public.txt", ("Merger rumours are not confirmed by the company. " * 12), "operational")
     member = login_as("nia@example.com")
-    grant(client, "nia@example.com", "operational")
+    share(client, public, "nia@example.com")
     body = member.get("/ask", params={"query": "merger acquisition terms codename", "k": 8}).json()
     assert {sd["metadata"]["document_id"] for sd in body["source_documents"]} == {public}
     assert all("BLUEBIRD" not in sd["content"] for sd in body["source_documents"])
@@ -317,24 +327,25 @@ def test_parent_expansion_stays_inside_the_authorized_version(client, login_as, 
     assert member.get(f"/documents/{secret}/parents").status_code == 404
 
 
-def test_member_views_hide_other_domains_and_counts(client, corpus, login_as):
+def test_member_views_count_only_readable_documents(client, corpus, login_as):
     member = login_as("ola@example.com")
-    grant(client, "ola@example.com", "operational")
-    domains = member.get("/taxonomy/domains").json()["domains"]
-    assert {d["key"] for d in domains if d["depth"] == 1} == {"operational"}
-    assert next(d for d in domains if d["key"] == "operational")["document_count"] == 1
-    r = member.get("/documents", params={"domain_id": domain_id(client, "architectural")})
-    assert r.status_code == 404
-    for url in ("/index/stats", "/ingestion/metrics", "/cluster_summary", "/store_info", "/ingestion/jobs",
+    share(client, corpus["ops"], "ola@example.com")
+    domains = {d["key"]: d for d in member.get("/taxonomy/domains").json()["domains"]}
+    assert {"operational", "architectural", "security_and_compliance"} <= set(domains)  # taxonomy is not secret
+    assert domains["operational"]["document_count"] == 1
+    assert domains["architectural"]["document_count"] == 0  # ...but counts cover readable documents only
+    r = member.get("/documents", params={"domain_id": domain_id(client, "architectural")}).json()
+    assert r["total"] == 0 and r["documents"] == []
+    for url in ("/index/stats", "/cluster_summary", "/store_info",
                 "/taxonomy/templates", "/admin/members", "/queries?scope=all"):
         assert member.get(url).status_code == 403, url
     types = member.get("/taxonomy/document-types").json()["document_types"]
     assert all(t["document_count"] == 0 for t in types)
 
 
-def test_scoped_managers_see_only_permitted_jobs_and_keep_their_uploads(client, corpus, login_as):
+def test_managers_see_only_permitted_jobs_and_own_their_uploads(client, corpus, login_as):
     manager = login_as("pat@example.com", "knowledge_manager")
-    grant(client, "pat@example.com", "operational")
+    share(client, corpus["ops"], "pat@example.com")
     admin_jobs = {j["id"] for j in client.get("/ingestion/jobs").json()["jobs"]}
     seen = {j["id"] for j in manager.get("/ingestion/jobs").json()["jobs"]}
     assert seen and seen < admin_jobs  # only the jobs of documents they can read
@@ -342,29 +353,49 @@ def test_scoped_managers_see_only_permitted_jobs_and_keep_their_uploads(client, 
     assert manager.get(f"/ingestion/jobs/{hidden_job}").status_code == 404
     assert manager.post(f"/ingestion/jobs/{hidden_job}/retry").status_code == 404
 
-    mine = upload(manager, ("manager-notes.txt", b"Manager notes about the billing queue capacity. " * 4, "text/plain")).json()
+    mine = upload(manager, ("manager-notes.txt", b"Manager notes about the billing queue capacity. " * 4,
+                            "text/plain")).json()
     assert mine["job_id"] in {j["id"] for j in manager.get("/ingestion/jobs").json()["jobs"]}
-    assert mine["documents"][0]["document_id"] in visible(manager)  # uploader keeps access (explicit allow)
+    assert mine["documents"][0]["document_id"] in visible(manager)
 
-    r = upload(manager, ("arch.txt", b"An attempt to overwrite a hidden document. " * 4, "text/plain"))
-    assert (r.status_code, r.json()["code"]) == (400, "not_permitted")
-    dup = upload(manager, ("copy.txt", SEC.encode(), "text/plain")).json()["documents"][0]
-    assert dup["status"] == "duplicate" and dup["document_id"] is None  # no link to the hidden original
+    # Same filename as a hidden document: a separate private document; the original is untouched.
+    r = upload(manager, ("arch.txt", b"A manager file that happens to share a name. " * 4, "text/plain")).json()
+    assert r["documents"][0]["outcome"] == "created" and r["documents"][0]["document_id"] != corpus["arch"]
+    assert client.get(f"/documents/{corpus['arch']}").json()["latest_version_number"] == 1
     assert manager.delete(f"/documents/{corpus['sec']}").status_code == 404
     assert manager.post(f"/documents/{corpus['sec']}/reindex").status_code == 404
+    r = manager.post(f"/documents/{corpus['ops']}/reindex")  # readable, but not theirs
+    assert (r.status_code, r.json()["code"]) == (403, "not_owner")
 
 
-def test_members_have_no_administrative_functions(client, corpus, login_as):
+def test_members_cannot_administer_or_change_others_documents(client, corpus, login_as):
     member = login_as("quin@example.com", all_domains=True)
     doc = corpus["arch"]
-    for method, url in [("POST", f"/documents/{doc}/reindex"), ("DELETE", f"/documents/{doc}"),
-                        ("PATCH", f"/documents/{doc}/classification"), ("POST", "/admin/members"),
-                        ("GET", "/ingestion/jobs")]:
-        r = member.request(method, url, json={} if method in ("POST", "PATCH") else None)
+    for method, url in [("PATCH", f"/documents/{doc}/classification"), ("POST", "/admin/members"),
+                        ("PUT", f"/documents/{doc}/access"), ("GET", "/index/stats")]:
+        r = member.request(method, url, json={} if method in ("POST", "PATCH", "PUT") else None)
         assert (r.status_code, r.json()["code"]) == (403, "forbidden"), url
-    r = member.post("/add_docs", files=[("files", ("x.txt", b"hello world text here", "text/plain"))])
-    assert r.status_code == 403
+    for method, url in [("POST", f"/documents/{doc}/reindex"), ("DELETE", f"/documents/{doc}")]:
+        r = member.request(method, url)
+        assert (r.status_code, r.json()["code"]) == (403, "not_owner"), url
     assert member.get(f"/documents/{doc}").status_code == 200  # reading is fine
+
+    manager = login_as("ken@example.com", "knowledge_manager", all_domains=True)
+    r = manager.patch(f"/documents/{doc}/classification",
+                      json={"domains": [{"domain_id": domain_id(client, "operational")}]})
+    assert r.status_code == 200  # knowledge managers classify any document they can read
+    assert "view_analytics" in manager.get("/auth/session").json()["permissions"]  # tenant-wide numbers
+
+
+def test_knowledge_managers_edit_taxonomy_content_tenant_wide(client, login_as):
+    manager = login_as("liv@example.com", "knowledge_manager")
+    sec = domain_id(client, "security_and_compliance")
+    r = manager.patch(f"/taxonomy/domains/{sec}", json={"aliases": ["infosec", "compliance"]})
+    assert r.status_code == 200, r.text
+    r = manager.post("/taxonomy/domains", json={"name": "Vendor risk", "parent_id": sec})
+    assert r.status_code == 201, r.text
+    r = manager.post("/taxonomy/domains", json={"name": "Top level attempt"})
+    assert r.status_code == 403  # the top level stays with tenant admins
 
 
 # --------------------------------------------------------------------------- query history
@@ -416,8 +447,8 @@ def test_member_administration(client, session_factory):
     with session_factory() as s:
         ensure_tenant(s, "globex")
         foreign = s.scalars(select(Membership).where(Membership.tenant_id == "globex")).first()
-    r = client.put(f"/admin/members/{added['membership_id']}/scopes", json={"scopes": [{"domain_id": "nope"}]})
-    assert r.json()["code"] == "invalid_domain"
+    r = client.put(f"/admin/members/{added['membership_id']}/scopes", json={"scopes": []})
+    assert r.status_code == 404  # domain scopes no longer exist
     assert client.patch(f"/admin/members/{foreign.id}", json={"role": "tenant_admin"}).status_code == 404
 
 

@@ -219,6 +219,107 @@ def cmd_set_password(args) -> int:
     return 0
 
 
+def cmd_evaluate(args) -> int:
+    """Run a retrieval evaluation dataset (evaluation/datasets/<name>) and print its metrics."""
+    from .embedding import get_embedding_service
+    from .errors import AppError
+    from .evaluation import get_dataset, list_datasets, run_evaluation
+    from .vector_store import get_vector_index
+
+    settings = get_settings()
+    if args.list or not args.dataset:
+        for d in list_datasets(settings):
+            state = (f"v{d['version']} {d['purpose']} {d['mode']} {d['query_count']} queries, "
+                     f"{d['unverified_queries']} unverified") if d["valid"] else f"INVALID: {d['error']}"
+            print(f"{d['name']}: {state}")
+        return 0
+    _, session = _session()
+    with session:
+        try:
+            ds = get_dataset(settings, args.dataset)
+            run = run_evaluation(session, settings, get_vector_index(), get_embedding_service(), ds,
+                                 principal=None, access=None, owner_tenant_id=args.tenant or settings.tenant_id,
+                                 actor="cli", allow_unverified=args.allow_unverified)
+        except AppError as exc:
+            print(f"error ({exc.code}): {exc.message}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps({"run_id": run.id, "metrics": run.metrics, "results": [
+                {"query_id": r.query_id, "category": r.category, "status": r.status, "error": r.error,
+                 "metrics": r.metrics, "first_relevant_rank": r.first_relevant_rank, "top_distance": r.top_distance}
+                for r in run.results]}, indent=2))
+            return 0
+        print(f"run {run.id}: {run.dataset_name} v{run.dataset_version} ({run.dataset_purpose}), "
+              f"model {run.embedding_model}, index {run.index_version}, {run.duration_ms} ms")
+        if run.preliminary:
+            print("PRELIMINARY: smoke-test dataset or unverified labels - not a retrieval baseline")
+        for name, value in (run.metrics or {}).get("overall", {}).items():
+            mean = "n/a" if value["mean"] is None else f"{value['mean']:.3f}"
+            print(f"  {name:<13} {mean:>6}  (over {value['n']} queries)")
+        for r in run.results:
+            m = r.metrics or {}
+            line = " ".join(f"{k}={m[k]:.2f}" for k in ("recall@10", "mrr", "ndcg@10") if m.get(k) is not None)
+            print(f"  [{r.status}] {r.query_id} ({r.category}) first_relevant={r.first_relevant_rank} "
+                  f"top_distance={r.top_distance:.3f} {line}" if r.top_distance is not None else
+                  f"  [{r.status}] {r.query_id} ({r.category}) no results")
+            if r.error:
+                print(f"      {r.error}")
+    return 0
+
+
+def cmd_build_graph(args) -> int:
+    """(Re)extract the knowledge graph of every live document's current version in a tenant."""
+    from sqlalchemy import select
+
+    from .db.models import Document, DocumentStatus, DocumentVersion
+    from .graph import sync_version_graph
+
+    settings, session = _session()
+    tenant = args.tenant or settings.tenant_id
+    with session:
+        versions = list(session.scalars(
+            select(DocumentVersion).join(Document, Document.current_version_id == DocumentVersion.id)
+            .where(Document.tenant_id == tenant, Document.status == DocumentStatus.INDEXED)))
+        totals = {"documents": 0, "mentions": 0, "relations": 0}
+        for version in versions:
+            counts = sync_version_graph(session, version)
+            session.commit()
+            totals["documents"] += 1
+            totals["mentions"] += counts["mentions"]
+            totals["relations"] += counts["relations"]
+            print(f"{version.original_filename}: {counts['mentions']} mentions, {counts['relations']} relations")
+        print(json.dumps(totals))
+    return 0
+
+
+def cmd_purge_temporary(_args) -> int:
+    """Purge temporary documents of every ended session (expired, revoked or signed out)."""
+    from .ingestion import purge_temporary_documents
+    from .vector_store import get_vector_index
+
+    settings, session = _session()
+    with session:
+        print(json.dumps(purge_temporary_documents(session, settings, get_vector_index())))
+    return 0
+
+
+def cmd_copy_database(args) -> int:
+    """Copy the configured database (or --source) into an empty --target, e.g. SQLite -> PostgreSQL."""
+    from .config import get_settings
+    from .db.copy import CopyError, copy_database
+
+    source = args.source or get_settings().database_url
+    try:
+        counts = copy_database(source, args.target)
+    except CopyError as exc:
+        print(f"copy failed, target left unchanged: {exc}", file=sys.stderr)
+        return 1
+    for table, n in counts.items():
+        print(f"{table:28} {n}")
+    print(f"copied {sum(counts.values())} rows; row counts verified. Point DATABASE_URL at the target to use it.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="smartdocs_ai.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -247,6 +348,22 @@ def main(argv: list[str] | None = None) -> int:
     pw.add_argument("--email", required=True)
     pw.add_argument("--password-stdin", action="store_true")
     pw.set_defaults(func=cmd_set_password)
+    cp = sub.add_parser("copy-database", help="copy every row into an empty database (e.g. SQLite -> PostgreSQL)")
+    cp.add_argument("--target", required=True, help="SQLAlchemy URL of the empty target database")
+    cp.add_argument("--source", help="SQLAlchemy URL of the source (default: DATABASE_URL)")
+    cp.set_defaults(func=cmd_copy_database)
+    bg = sub.add_parser("build-graph", help="(re)extract the knowledge graph of a tenant's documents")
+    bg.add_argument("--tenant", help="tenant ID (default: DEFAULT_TENANT_ID)")
+    bg.set_defaults(func=cmd_build_graph)
+    sub.add_parser("purge-temporary", help="purge temporary documents of ended sessions").set_defaults(func=cmd_purge_temporary)
+    ev = sub.add_parser("evaluate", help="run a retrieval evaluation dataset (evaluation/datasets/<name>)")
+    ev.add_argument("dataset", nargs="?", help="dataset name; omit (or --list) to list datasets")
+    ev.add_argument("--list", action="store_true", help="list the available datasets")
+    ev.add_argument("--allow-unverified", action="store_true",
+                    help="run although some relevance labels are not verified (the run is marked preliminary)")
+    ev.add_argument("--tenant", help="workspace the run belongs to (default: DEFAULT_TENANT_ID)")
+    ev.add_argument("--json", action="store_true", help="print the run as JSON")
+    ev.set_defaults(func=cmd_evaluate)
     args = parser.parse_args(argv)
     return args.func(args)
 

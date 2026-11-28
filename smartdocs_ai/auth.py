@@ -17,10 +17,10 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from .access import Principal, expand_domains
+from .access import Principal
 from .config import Settings
 from .db.base import as_utc, utcnow
 from .db.models import (
@@ -29,15 +29,13 @@ from .db.models import (
     AuthSession,
     Document,
     DocumentPermission,
-    KnowledgeDomain,
     Membership,
     MembershipStatus,
     Role,
     Tenant,
     User,
-    UserScope,
 )
-from .errors import AppError, ConflictError, NotFoundError
+from .errors import AppError, ConflictError, ForbiddenError, NotFoundError
 from .security import hash_password, hash_token, new_session_token, validate_password, verify_password
 
 logger = logging.getLogger(__name__)
@@ -107,6 +105,12 @@ class AuthService:
         user = self.db.scalar(select(User).where(User.email == key)) if key else None
         ok = verify_password(password or "", user.password_hash if user else None)
         memberships = self.active_memberships(user.id) if user and ok and user.is_active else []
+        if ok and user is not None and user.is_active and not memberships and self.db.scalar(
+                select(func.count()).select_from(Membership).where(
+                    Membership.user_id == user.id, Membership.status == MembershipStatus.PENDING)):
+            # Only someone who knows the password learns that the request is still pending.
+            raise AuthError("Your access request is waiting for a workspace administrator's approval.",
+                            code="pending_approval")
         if not ok or user is None or not user.is_active or not memberships:
             THROTTLE.fail(key)
             raise AuthError(INVALID_LOGIN, code="invalid_credentials")
@@ -135,13 +139,20 @@ class AuthService:
         )
         return next((m for m in memberships if m.tenant_id == last), memberships[0])
 
-    def logout(self, token: str | None) -> None:
+    def logout(self, token: str | None) -> str | None:
+        """Revoke the session; returns its id (None when there was no such session)."""
         if not token:
-            return
+            return None
         session = self.db.scalar(select(AuthSession).where(AuthSession.token_hash == hash_token(token)))
-        if session and session.revoked_at is None:
+        if session is None:
+            return None
+        if session.revoked_at is None:
             session.revoked_at = utcnow()
+            if session.tenant_id:
+                email = self.db.scalar(select(User.email).where(User.id == session.user_id))
+                self._audit(session.tenant_id, email or session.user_id, "auth.logout", "user", session.user_id, None)
             self.db.commit()
+        return session.id
 
     # ------------------------------------------------------------------ session resolution
 
@@ -186,7 +197,6 @@ class AuthService:
             user_id=user.id, email=user.email, display_name=user.display_name, tenant_id=membership.tenant_id,
             tenant_name=tenant.name if tenant else membership.tenant_id, membership_id=membership.id,
             role=membership.role, all_domains=membership.all_domains, session_id=session.id,
-            owner_scoped=self.settings.document_visibility == "owner",
         )
 
     def active_memberships(self, user_id: str) -> list[Membership]:
@@ -254,12 +264,6 @@ class MembershipAdmin:
             .where(Membership.tenant_id == self.tenant_id).order_by(func.lower(User.display_name))
         ).all())
 
-    def scopes(self, membership_ids: list[str]) -> dict[str, list[UserScope]]:
-        out: dict[str, list[UserScope]] = {m: [] for m in membership_ids}
-        for s in self.db.scalars(select(UserScope).where(UserScope.membership_id.in_(membership_ids))):
-            out[s.membership_id].append(s)
-        return out
-
     def create(self, *, email: str, display_name: str | None, role: str, password: str | None,
                all_domains: bool = False) -> Membership:
         email = normalize_email(email)
@@ -313,6 +317,38 @@ class MembershipAdmin:
         self.db.commit()
         return m
 
+    def pending(self) -> list[tuple[Membership, User]]:
+        return list(self.db.execute(
+            select(Membership, User).join(User, User.id == Membership.user_id)
+            .where(Membership.tenant_id == self.tenant_id, Membership.status == MembershipStatus.PENDING)
+            .order_by(Membership.created_at)))
+
+    def approve(self, membership_id: str, role: str, all_domains: bool = False) -> Membership:
+        """Grant a pending access request: the account can sign in with the chosen role."""
+        m = self.get(membership_id)
+        if m.status != MembershipStatus.PENDING:
+            raise ConflictError("This access request was already handled", code="not_pending")
+        m.role = self._role(role)
+        m.all_domains = all_domains or m.role == Role.TENANT_ADMIN
+        m.status = MembershipStatus.ACTIVE
+        self._audit("member.request_approved", "membership", m.id, {"user_id": m.user_id, "role": m.role})
+        self.db.commit()
+        return m
+
+    def reject(self, membership_id: str) -> None:
+        """Decline a pending access request. The account is deleted unless it belongs to another workspace."""
+        m = self.get(membership_id)
+        if m.status != MembershipStatus.PENDING:
+            raise ConflictError("This access request was already handled", code="not_pending")
+        user_id = m.user_id
+        email = self.db.scalar(select(User.email).where(User.id == user_id))
+        self.db.delete(m)
+        self.db.flush()
+        if not self.db.scalar(select(func.count()).select_from(Membership).where(Membership.user_id == user_id)):
+            self.db.execute(delete(User).where(User.id == user_id))
+        self._audit("member.request_rejected", "membership", membership_id, {"email": email})
+        self.db.commit()
+
     def remove(self, membership_id: str) -> None:
         m = self.get(membership_id)
         self.db.delete(m)
@@ -335,37 +371,6 @@ class MembershipAdmin:
         revoke_sessions(self.db, user.id)
         self._audit("member.password_reset", "membership", m.id, None)
         self.db.commit()
-
-    def set_scopes(self, membership_id: str, scopes: list[dict[str, Any]]) -> list[UserScope]:
-        m = self.get(membership_id)
-        domain_ids = [s["domain_id"] for s in scopes]
-        if len(domain_ids) != len(set(domain_ids)):
-            raise AppError("Each domain can be granted only once", code="duplicate_domain")
-        known = set(self.db.scalars(select(KnowledgeDomain.id).where(
-            KnowledgeDomain.tenant_id == self.tenant_id, KnowledgeDomain.id.in_(domain_ids))))
-        unknown = [d for d in domain_ids if d not in known]
-        if unknown:
-            raise AppError("Knowledge domain does not exist in this workspace", code="invalid_domain", domain_id=unknown[0])
-        before = sorted((s.domain_id, s.include_subdomains) for s in self.scopes([m.id])[m.id])
-        for s in self.db.scalars(select(UserScope).where(UserScope.membership_id == m.id)):
-            self.db.delete(s)
-        self.db.flush()
-        rows = [UserScope(tenant_id=self.tenant_id, membership_id=m.id, domain_id=s["domain_id"],
-                          include_subdomains=bool(s.get("include_subdomains", True)), created_by=self.principal.actor)
-                for s in scopes]
-        self.db.add_all(rows)
-        after = sorted((s["domain_id"], bool(s.get("include_subdomains", True))) for s in scopes)
-        if before != after:
-            self._audit("member.scopes_updated", "membership", m.id,
-                        {"before": [list(x) for x in before], "after": [list(x) for x in after]})
-        self.db.commit()
-        return rows
-
-    def covered_domains(self, membership: Membership) -> set[str] | None:
-        if membership.role == Role.TENANT_ADMIN or membership.all_domains:
-            return None
-        scopes = [(s.domain_id, s.include_subdomains) for s in self.scopes([membership.id])[membership.id]]
-        return expand_domains(self.db, self.tenant_id, scopes)
 
     # ------------------------------------------------------------------ document overrides
 
@@ -446,6 +451,37 @@ def create_user_with_membership(db: Session, *, tenant_id: str, email: str, pass
                       entity_id=m.id, details={"email": email, "role": role}))
     db.commit()
     return m
+
+
+SIGNUP_RECEIVED = ("Thanks. If the request can be accepted, a workspace administrator will review it; "
+                   "you can sign in once it is approved.")
+
+
+def request_access(db: Session, settings: Settings, *, email: str, password: str, display_name: str | None,
+                   client: str) -> None:
+    """Self sign-up: create an account whose membership of the default workspace is *pending* until
+    a workspace admin approves it. The reply is the same whether or not the e-mail is already known,
+    so the form cannot be used to find out who has an account. Attempts are throttled per client."""
+    if not settings.self_signup:
+        raise ForbiddenError("Sign-up is disabled. Ask a workspace administrator for an account.", code="signup_disabled")
+    THROTTLE.check(f"signup:{client}", settings.login_max_failures, settings.login_lockout_minutes * 60)
+    THROTTLE.fail(f"signup:{client}")  # every request counts: this endpoint needs no account
+    email = normalize_email(email)
+    validate_password(password)
+    tenant = db.get(Tenant, settings.tenant_id)
+    if tenant is None or db.scalar(select(User.id).where(User.email == email)):
+        return
+    user = User(email=email, display_name=((display_name or "").strip() or email.split("@")[0])[:120],
+                password_hash=hash_password(password))
+    db.add(user)
+    db.flush()
+    m = Membership(tenant_id=tenant.id, user_id=user.id, role=Role.MEMBER, status=MembershipStatus.PENDING,
+                   created_by="self-signup")
+    db.add(m)
+    db.flush()
+    db.add(AuditEvent(tenant_id=tenant.id, actor=email, action="member.access_requested", entity_type="membership",
+                      entity_id=m.id, details={"email": email}))
+    db.commit()
 
 
 def bootstrap_admin(db: Session, settings: Settings) -> bool:

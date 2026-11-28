@@ -14,10 +14,7 @@ import { ApiError } from "@/lib/api/client";
 import { type JobDetail, type JobItemOut, STAGE_ORDER, type StageOut } from "@/lib/api/types";
 import { fileExtension, formatDateTime, formatDuration, formatNumber, modelLabel, shortId } from "@/lib/format";
 import { useJob, useRetryJob } from "@/lib/hooks";
-import {
-  ITEM_STATUS, JOB_STATUS, JOB_TYPE_LABEL, OUTCOME_LABEL, RETRYABLE_JOB_STATUSES, STAGE_LABEL, STAGE_STATUS, TONE_CLASSES,
-  statusMeta,
-} from "@/lib/status";
+import { ACTIVE_JOB_STATUSES, ITEM_STATUS, JOB_STATUS, JOB_TYPE_LABEL, OUTCOME_LABEL, RETRYABLE_JOB_STATUSES, STAGE_LABEL, STAGE_STATUS, TONE_CLASSES, statusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { CounterGrid } from "./counters";
 
@@ -50,6 +47,11 @@ export function JobDetailPage() {
   const runRetry = async () => {
     try {
       const result = await retry.mutateAsync(d.id);
+      if (ACTIVE_JOB_STATUSES.has(result.status)) {
+        toast.success("Retry queued", { description: "Failed items resume where they stopped; this page shows progress." });
+        navigate(`/pipeline/jobs/${result.id}`);
+        return;
+      }
       const ok = result.status === "succeeded";
       (ok ? toast.success : toast.error)(`Retry ${statusMeta(JOB_STATUS, result.status).label.toLowerCase()}`, {
         description: `${formatNumber(result.metrics.documents_processed)} processed · ${formatNumber(result.metrics.documents_failed)} failed`,
@@ -88,7 +90,7 @@ export function JobDetailPage() {
 
       {retry.isPending && (
         <Card className="mb-6 px-5 py-4" aria-live="polite">
-          <p className="mb-3 text-[13px] text-ink-secondary">Re-running the pipeline for failed items. The retry finishes on the server before results appear.</p>
+          <p className="mb-3 text-[13px] text-ink-secondary">Queuing a retry of the failed items…</p>
           <IndeterminateBar label="Retry in progress" />
         </Card>
       )}
@@ -100,6 +102,7 @@ export function JobDetailPage() {
           )}
         </Banner>
       )}
+      <ProgressBanner job={d} />
       {d.error && <Banner tone="warn" className="mb-6" title="Job note">{d.error}</Banner>}
 
       <div className="space-y-6">
@@ -127,12 +130,35 @@ export function JobDetailPage() {
   );
 }
 
+/** Live state of a job that has not finished: waiting for a worker, scheduled retry, or running. */
+function ProgressBanner({ job }: { job: JobDetail }) {
+  if (job.status === "queued") {
+    return (
+      <Banner tone="info" className="mb-6" title={job.next_attempt_at ? "Automatic retry scheduled" : "Queued"}>
+        {job.next_attempt_at
+          ? <>Attempt {job.attempts + 1} of {job.max_attempts} starts after <Timestamp value={job.next_attempt_at} />. Failed items resume where they stopped.</>
+          : <>Waiting for the ingestion worker. If it does not start, check that <code>python -m smartdocs_ai.worker</code> is running.</>}
+      </Banner>
+    );
+  }
+  if (job.status === "running") {
+    const current = job.items.find((i) => i.status === "running");
+    return (
+      <Banner tone="info" className="mb-6" title={`Processing · attempt ${job.attempts} of ${job.max_attempts}`}>
+        {current ? <>{current.filename}: {STAGE_LABEL[current.current_stage ?? ""] ?? "starting"}…</> : "Starting…"} This page updates automatically.
+      </Banner>
+    );
+  }
+  return null;
+}
+
 function JobFacts({ job }: { job: JobDetail }) {
   const m = job.metrics;
   return (
     <KeyValueList
       items={[
         { label: "Job ID", value: <CopyableId value={job.id} display={shortId(job.id, 12)} /> },
+        { label: "Attempts", value: `${job.attempts} of ${job.max_attempts}` },
         { label: "Created", value: formatDateTime(job.created_at) },
         { label: "Finished", value: job.finished_at ? formatDateTime(job.finished_at) : null },
         { label: "Embedding model", value: m.embedding_model ? <span title={m.embedding_model}>{modelLabel(m.embedding_model)}</span> : null, mono: true },
@@ -165,6 +191,9 @@ function ItemCard({ item, stages }: { item: JobItemOut; stages: StageOut[] }) {
             )}
             {item.outcome && <Badge variant="muted" size="sm">{OUTCOME_LABEL[item.outcome] ?? item.outcome}</Badge>}
           </div>
+          {item.status === "running" && item.current_stage && (
+            <p className="mt-1 text-[12.5px] text-info-ink">Now: {STAGE_LABEL[item.current_stage] ?? item.current_stage}…</p>
+          )}
           {item.error && (
             <p className="mt-1.5 text-[12.5px] text-bad-ink">
               {item.error} {item.error_code && <ErrorCode code={item.error_code} className="ml-1" />}

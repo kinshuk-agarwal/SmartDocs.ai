@@ -1,0 +1,31 @@
+CHANGE AND RELEASE PROCEDURE
+
+Northbeam Logistics. Applies to every change to production systems of the shipping platform.
+
+1. Change types
+
+Standard changes are pre-approved, low-risk changes made from an approved template, for example scaling a service within its configured limits. They need no board approval.
+
+Normal changes need approval from the Change Advisory Board. They must be submitted at least 3 business days before the planned release window.
+
+Emergency changes fix an ongoing incident. They are approved by the Incident Commander together with one member of the Change Advisory Board, and are reviewed at the next board meeting.
+
+2. Change Advisory Board
+
+The Change Advisory Board meets every Tuesday at 14:00 UTC. Every change record has an identifier of the form CHG-YYYY-NNNN, for example CHG-2026-0412.
+
+3. Release windows
+
+Normal changes are released on Tuesday, Wednesday or Thursday between 22:00 and 02:00 UTC. There are no releases on Fridays or on the day before a public holiday.
+
+4. Change freeze
+
+A change freeze applies from 20 November to 5 January every year. During the freeze only emergency changes are allowed.
+
+5. Deployment
+
+All releases go through the Deployment Pipeline. The Deployment Pipeline uses the Secrets Vault to inject credentials at deploy time; no credential may be stored in source code or pipeline variables.
+
+6. Rollback
+
+Every normal change needs a rollback plan that has been tested in the staging environment. If health checks fail after a release, the decision to roll back must be taken within 15 minutes.

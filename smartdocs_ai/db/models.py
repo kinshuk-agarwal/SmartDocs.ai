@@ -70,6 +70,8 @@ class JobType(StrEnum):
 
 
 class JobStatus(StrEnum):
+    RECEIVING = "receiving"  # the request is still storing files: not claimable yet
+    QUEUED = "queued"  # waiting for a worker (new, or scheduled for an automatic retry)
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     PARTIALLY_FAILED = "partially_failed"
@@ -78,6 +80,7 @@ class JobStatus(StrEnum):
 
 
 class ItemStatus(StrEnum):
+    QUEUED = "queued"  # stored, waiting to be processed by a worker
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     DUPLICATE = "duplicate"
@@ -126,6 +129,7 @@ class ClassificationSource(StrEnum):
     API = "api"  # an integration calling the API
     IMPORT = "import"  # bulk import from another system
     RULE = "rule"  # a deterministic (non-LLM) rule
+    UPLOAD = "upload"  # chosen by the uploader when the document was created (primary scope)
 
 
 class ChunkLevel(StrEnum):
@@ -155,6 +159,7 @@ class Role(StrEnum):
 class MembershipStatus(StrEnum):
     ACTIVE = "active"
     DISABLED = "disabled"
+    PENDING = "pending"  # requested access through sign-up; no access until an admin approves it
 
 
 class AccessEffect(StrEnum):
@@ -198,6 +203,14 @@ class Document(TimestampMixin, Base):
     # The user who uploaded the document (NULL for documents created before accounts existed or by
     # the CLI). Not a foreign key so the column could be added without a table rebuild on SQLite.
     owner_user_id: Mapped[str | None] = mapped_column(ID, index=True)
+    # Set for a temporary upload: the auth session it belongs to. Such a document (with its stored
+    # file, extracted text, chunks, graph evidence and vectors) is purged when that session ends
+    # (logout, expiry, revocation). Not a foreign key, so the column is added without a table rebuild.
+    temporary_session_id: Mapped[str | None] = mapped_column(ID, index=True)
+
+    @property
+    def temporary(self) -> bool:
+        return self.temporary_session_id is not None
 
     # Classification (document-level: it applies to every version). document_type_id is not a
     # foreign key so the column could be added without rebuilding this table on SQLite; the
@@ -279,6 +292,7 @@ class Chunk(Base):
     page_end: Mapped[int | None] = mapped_column(Integer)
     token_count: Mapped[int | None] = mapped_column(Integer)
     section_title: Mapped[str | None] = mapped_column(String(512))
+    section_path: Mapped[list[str] | None] = mapped_column(JSON)  # heading hierarchy, outermost first
 
 
 class ParentChunk(Base):
@@ -310,7 +324,35 @@ class ParentChunk(Base):
     row_start: Mapped[int | None] = mapped_column(Integer)
     row_end: Mapped[int | None] = mapped_column(Integer)
     section_title: Mapped[str | None] = mapped_column(String(512))
+    section_path: Mapped[list[str] | None] = mapped_column(JSON)  # heading hierarchy, outermost first
+    section_level: Mapped[int | None] = mapped_column(Integer)  # depth of the section heading (1 = top)
     child_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(TS, default=utcnow, nullable=False)
+
+
+class DocumentExtraction(Base):
+    """Parser output of one document version: per-page text and detected structure.
+
+    Canonical input of chunking. Stored so that a retry (or a reclaimed job) resumes after the
+    parse stage, and so the structure (headings, tables) is inspectable. One row per
+    (version, parser); a different parser produces its own row.
+    """
+
+    __tablename__ = "document_extractions"
+    __table_args__ = (UniqueConstraint("document_version_id", "parser"),)
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True, nullable=False)
+    document_version_id: Mapped[str] = mapped_column(
+        ForeignKey("document_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    parser: Mapped[str] = mapped_column(String(64), nullable=False)  # e.g. "pypdf:7.1.1"
+    page_count: Mapped[int | None] = mapped_column(Integer)
+    char_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    pages: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)  # [{"text", "metadata"}]
+    structure: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # {"headings": [...], "tables": [...]}
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(TS, default=utcnow, nullable=False)
 
 
@@ -344,6 +386,7 @@ class IndexRecord(TimestampMixin, Base):
 
 class IngestionJob(Base):
     __tablename__ = "ingestion_jobs"
+    __table_args__ = (Index("ix_ingestion_jobs_status_next", "status", "next_attempt_at"),)
 
     id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True, nullable=False)
@@ -358,6 +401,14 @@ class IngestionJob(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     # Who started the job (users.id); NULL for jobs from the CLI or before authentication existed.
     created_by_user_id: Mapped[str | None] = mapped_column(ID, index=True)
+
+    # Worker queue. A worker claims a queued job (or one whose lease expired) with a conditional
+    # UPDATE, so exactly one worker wins; it renews the lease while working.
+    claimed_by: Mapped[str | None] = mapped_column(String(128))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(TS)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3, server_default="3")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(TS)  # automatic retry not before this
 
     # Metrics snapshot, computed from persisted rows when the job finishes.
     documents_received: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -405,6 +456,7 @@ class IngestionJobItem(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(TS, default=utcnow, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(TS)
+    current_stage: Mapped[str | None] = mapped_column(String(32))  # live progress while processing
 
     job: Mapped[IngestionJob] = relationship(back_populates="items")
 
@@ -644,3 +696,172 @@ class QueryLog(Base):
     trace: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(TS, default=utcnow, nullable=False)
+    # The chat conversation this question belongs to (None: a one-off question). Not a foreign key,
+    # so the column is added without rebuilding the table; deleting a conversation deletes its turns.
+    conversation_id: Mapped[str | None] = mapped_column(ID, index=True)
+
+
+class Conversation(TimestampMixin, Base):
+    """A chat thread: one user's questions and answers in order (the turns are query_logs rows)."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (Index("ix_conversations_owner_updated", "tenant_id", "user_id", "updated_at"),)
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
+class EvaluationStatus(StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class EvaluationRun(Base):
+    """One execution of a retrieval evaluation dataset (see smartdocs_ai.evaluation).
+
+    Records exactly what was measured: which dataset (name, version and the sha256 of its file,
+    so later label edits are detectable), against which embedding model, vector index and
+    retrieval configuration, and whether the dataset's labels were verified when it ran."""
+
+    __tablename__ = "evaluation_runs"
+    __table_args__ = (Index("ix_evaluation_runs_tenant_started", "tenant_id", "started_at"),)
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False)
+    triggered_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    actor: Mapped[str] = mapped_column(String(320), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=EvaluationStatus.RUNNING)
+    error: Mapped[str | None] = mapped_column(Text)
+    dataset_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    dataset_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    dataset_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    dataset_purpose: Mapped[str] = mapped_column(String(32), nullable=False)  # smoke_test | benchmark
+    labels_verified: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)  # corpus | live
+    corpus_tenant_id: Mapped[str | None] = mapped_column(String(32))  # the tenant retrieval ran in (corpus mode)
+    embedding_model: Mapped[str] = mapped_column(String(255), nullable=False)
+    index_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    collection_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    retrieval_config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    query_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    scored_query_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    invalid_query_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    metrics: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # aggregate, by category, unanswerable summary
+    started_at: Mapped[datetime] = mapped_column(TS, default=utcnow, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(TS)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+
+    results: Mapped[list[EvaluationQueryResult]] = relationship(
+        back_populates="run", cascade="all, delete-orphan", order_by="EvaluationQueryResult.position",
+    )
+
+    @property
+    def preliminary(self) -> bool:
+        """A smoke-test dataset or unverified labels: the numbers are not a retrieval baseline."""
+        return self.dataset_purpose != "benchmark" or not self.labels_verified
+
+    @property
+    def overall(self) -> dict[str, Any] | None:
+        return (self.metrics or {}).get("overall")
+
+
+class EvaluationQueryResult(Base):
+    """One query of an evaluation run: what was expected, what was retrieved (with a text snapshot,
+    so old runs stay readable after documents change) and its metrics."""
+
+    __tablename__ = "evaluation_query_results"
+    __table_args__ = (UniqueConstraint("run_id", "query_id"),)
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(ForeignKey("evaluation_runs.id", ondelete="CASCADE"), index=True, nullable=False)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    query_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # scored | unanswerable | invalid_labels | error
+    error: Mapped[str | None] = mapped_column(Text)
+    expected: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    retrieved: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    first_relevant_rank: Mapped[int | None] = mapped_column(Integer)
+    top_distance: Mapped[float | None] = mapped_column(Float)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+
+    run: Mapped[EvaluationRun] = relationship(back_populates="results")
+
+
+# --------------------------------------------------------------------------- knowledge graph (GraphRAG)
+#
+# Entities and relations are per tenant. Every mention and every relation carries evidence: the
+# chunk (and so document, version and page) and the sentence it was extracted from. Graph reads
+# only use evidence whose chunk is currently servable to the caller, so deleted, superseded or
+# unreadable documents never contribute; evidence rows are removed with their chunk (cascade).
+
+
+class GraphEntity(TimestampMixin, Base):
+    __tablename__ = "graph_entities"
+    __table_args__ = (UniqueConstraint("tenant_id", "key"),)
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False)
+    key: Mapped[str] = mapped_column(String(255), nullable=False)  # normalized name: the resolution key
+    name: Mapped[str] = mapped_column(String(255), nullable=False)  # display name (as first written)
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    aliases: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)  # normalized alternative names
+
+
+class GraphMention(Base):
+    __tablename__ = "graph_mentions"
+    __table_args__ = (Index("ix_graph_mentions_entity", "entity_id"), Index("ix_graph_mentions_chunk", "chunk_id"))
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False)
+    entity_id: Mapped[str] = mapped_column(ForeignKey("graph_entities.id", ondelete="CASCADE"), nullable=False)
+    chunk_id: Mapped[str] = mapped_column(ForeignKey("chunks.id", ondelete="CASCADE"), nullable=False)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    document_version_id: Mapped[str] = mapped_column(ID, nullable=False)
+    surface: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
+class GraphRelation(Base):
+    __tablename__ = "graph_relations"
+    __table_args__ = (UniqueConstraint("tenant_id", "source_id", "target_id", "relation"),)
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False)
+    source_id: Mapped[str] = mapped_column(ForeignKey("graph_entities.id", ondelete="CASCADE"), nullable=False)
+    target_id: Mapped[str] = mapped_column(ForeignKey("graph_entities.id", ondelete="CASCADE"), nullable=False)
+    relation: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class GraphRelationEvidence(Base):
+    __tablename__ = "graph_relation_evidence"
+    __table_args__ = (Index("ix_graph_relation_evidence_relation", "relation_id"),
+                      Index("ix_graph_relation_evidence_chunk", "chunk_id"))
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False)
+    relation_id: Mapped[str] = mapped_column(ForeignKey("graph_relations.id", ondelete="CASCADE"), nullable=False)
+    chunk_id: Mapped[str] = mapped_column(ForeignKey("chunks.id", ondelete="CASCADE"), nullable=False)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    document_version_id: Mapped[str] = mapped_column(ID, nullable=False)
+    page: Mapped[int | None] = mapped_column(Integer)
+    sentence: Mapped[str] = mapped_column(Text, nullable=False)  # the exact sentence that states the relation
+
+
+class WorkerHeartbeat(Base):
+    """Liveness of ingestion worker processes (shared infrastructure, not tenant data). Written by
+    the worker loop at most every WORKER_HEARTBEAT_SECONDS; read by the service topology."""
+    __tablename__ = "worker_heartbeats"
+
+    worker_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(TS, nullable=False, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(TS, nullable=False, default=utcnow)
+    stopped_at: Mapped[datetime | None] = mapped_column(TS)
+    jobs_processed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_at: Mapped[datetime | None] = mapped_column(TS)

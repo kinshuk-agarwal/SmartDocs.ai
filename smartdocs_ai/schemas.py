@@ -51,6 +51,12 @@ class UploadItem(BaseModel):
     version_number: int | None = None
     error: str | None = None
     error_code: str | None = None
+    classification: Literal["applied", "kept_existing", "not_applied"] | None = Field(
+        None, description=(
+            "Only when a scope was requested: 'applied' (new document classified with it), 'kept_existing' "
+            "(new version of an existing document; its classification is unchanged), 'not_applied' "
+            "(duplicate, or no document was created)"),
+    )
 
 
 class UploadResponse(BaseModel):
@@ -59,6 +65,8 @@ class UploadResponse(BaseModel):
     job_id: str
     job_status: str
     documents: list[UploadItem]
+    scope_domain_id: str | None = Field(
+        None, description="The domain new documents were classified under (the subdomain if one was chosen)")
 
 
 class SourceDocument(BaseModel):
@@ -84,6 +92,71 @@ class AskResponse(BaseModel):
     query_id: str | None = Field(None, description="ID of this question in the query history")
     knowledge_areas: "KnowledgeAreas | None" = None
     trace: dict[str, Any] | None = Field(None, description="Retrieval and generation timings and counts")
+    intent: "QuestionIntent | None" = Field(None, description="How the question was understood (deterministic)")
+    clarification: "Clarification | None" = Field(
+        None, description="Set when the question was too ambiguous to answer: what to clarify, with options")
+    evidence: "EvidenceCheck | None" = Field(None, description="Whether the retrieved passages were sufficient")
+    graph: "GraphEvidence | None" = Field(
+        None, description="Knowledge-graph facts used for the answer (relationship / multi-entity questions)")
+    conversation_id: str | None = Field(None, description="The chat conversation this answer belongs to")
+    follow_up: "FollowUpOut | None" = Field(
+        None, description="Set when the question was read as a follow-up: what was searched for, and how")
+
+
+class FollowUpOut(BaseModel):
+    resolved_query: str = Field(description="What was searched for")
+    method: Literal["rule", "llm"]
+    reason: str
+    document_ids: list[str] = Field(default_factory=list, description="Documents carried over from the previous answer")
+    style: str | None = Field(None, description="Answer length / detail instruction taken from the question")
+
+
+class GraphFactOut(BaseModel):
+    source: str
+    relation: Literal["depends_on", "integrates_with", "manages", "uses", "belongs_to", "triggers"]
+    target: str
+    document_id: str
+    filename: str
+    page: int | None = None
+    chunk_id: str
+    sentence: str = Field(description="The sentence in the document that states this relation")
+
+
+class GraphEvidence(BaseModel):
+    used: bool
+    reason: str
+    entities: list[dict[str, Any]] = Field(default_factory=list, description="Entities the question names")
+    paths: list[list[str]] = Field(default_factory=list, description="Entity paths connecting them")
+    facts: list[GraphFactOut] = Field(default_factory=list)
+
+
+class QuestionIntent(BaseModel):
+    type: Literal["factual", "identifier", "summary", "comparison", "relationship", "ambiguous", "blocked"] = Field(
+        description="blocked: refused before retrieval as an attempt to override the rules or extract the prompt")
+    reason: str
+    subjects: list[str] = Field(default_factory=list)
+    documents: list[dict[str, str]] = Field(default_factory=list)
+    identifiers: list[str] = Field(default_factory=list)
+
+
+class ClarificationOption(BaseModel):
+    label: str
+    query: str = Field(description="The question to ask instead")
+    document_ids: list[str] = Field(default_factory=list, description="Documents to restrict it to")
+
+
+class Clarification(BaseModel):
+    question: str
+    options: list[ClarificationOption] = Field(default_factory=list)
+
+
+class EvidenceCheck(BaseModel):
+    sufficient: bool
+    reason: str
+    term_coverage: float | None = Field(None, description="Share of the question's key terms found in the passages")
+    top_distance: float | None = None
+    identifiers_found: list[str] | None = None
+    missing_subjects: list[str] | None = Field(None, description="Compared or related subjects without evidence")
 
 
 class StoreInfo(BaseModel):
@@ -124,7 +197,9 @@ class VersionOut(ORM):
 
 ClassificationStatusValue = Literal["unclassified", "needs_classification", "classified"]
 ClassificationRoleValue = Literal["primary", "secondary"]
-ClassificationSourceValue = Literal["manual", "api", "import", "rule"]
+ClassificationSourceValue = Literal["manual", "api", "import", "rule", "upload"]
+# Sources a caller may claim when editing a classification; "upload" is set only by the upload itself.
+ClassificationEditSourceValue = Literal["manual", "api", "import", "rule"]
 
 
 class DomainRef(BaseModel):
@@ -161,6 +236,7 @@ class DocumentSummary(ORM):
     document_type: DocumentTypeRef | None = None
     owner_user_id: str | None = None
     uploaded_by: str | None = Field(default=None, description="E-mail of the uploader, when known")
+    temporary: bool = Field(default=False, description="Temporary upload: purged when the uploader's session ends")
 
 
 class DocumentList(BaseModel):
@@ -275,6 +351,7 @@ class JobItemOut(ORM):
     error_code: str | None
     error: str | None
     finished_at: UTCDatetime | None
+    current_stage: str | None = Field(None, description="Stage being processed right now (running items)")
 
 
 class JobMetrics(ORM):
@@ -312,6 +389,9 @@ class JobSummary(ORM):
     started_at: UTCDatetime | None
     finished_at: UTCDatetime | None
     duration_ms: int | None
+    attempts: int = Field(0, description="Processing attempts so far (automatic retries included)")
+    max_attempts: int = 3
+    next_attempt_at: UTCDatetime | None = Field(None, description="Queued for an automatic retry not before this")
 
 
 class JobDetail(JobSummary):
@@ -370,6 +450,53 @@ class Viewer(BaseModel):
     permissions: list[str]
 
 
+HealthStatus = Literal["ok", "degraded", "down", "idle", "inactive"]
+
+
+class TopologyCheck(BaseModel):
+    label: str
+    value: str
+    status: HealthStatus | None = None
+
+
+class TopologyError(BaseModel):
+    at: UTCDatetime | None = None
+    source: str
+    message: str
+
+
+class TopologyNode(BaseModel):
+    id: str
+    label: str
+    role: str
+    pipelines: list[Literal["ingestion", "query"]]
+    optional: bool
+    status: HealthStatus
+    summary: str
+    checks: list[TopologyCheck]
+    errors: list[TopologyError]
+
+
+class TopologyEdge(BaseModel):
+    id: str
+    source: str
+    target: str
+    label: str
+    pipeline: Literal["ingestion", "query"]
+    enabled: bool
+    traffic: int = Field(description="Flows observed over this connection in the window")
+    note: str | None = None
+
+
+class ServiceTopology(BaseModel):
+    """Runtime health of every component and the data flows between them (smartdocs_ai.health)."""
+    generated_at: UTCDatetime
+    window_hours: int
+    refresh_seconds: int
+    nodes: list[TopologyNode]
+    edges: list[TopologyEdge]
+
+
 class SystemInfo(BaseModel):
     """Client-safe configuration the UI needs. Never includes paths, URLs or credentials."""
 
@@ -382,7 +509,9 @@ class SystemInfo(BaseModel):
     llm_provider: str
     llm_model: str
     chunking_strategy: str
-    ingestion_mode: str = Field(description="'synchronous': uploads and reindexing finish within the request")
+    ingestion_mode: Literal["worker", "inline"] = Field(
+        description="'worker': uploads are queued and processed by a background worker; "
+                    "'inline': the request processes them before returning")
     limits: SystemLimits
     chunking: ChunkingConfig
     viewer: Viewer
@@ -638,7 +767,7 @@ class ClassificationUpdate(BaseModel):
     external_id: str | None = Field(None, max_length=255)
     metadata: dict[str, Any] | None = None
     needs_classification: bool | None = None
-    source: ClassificationSourceValue = "manual"
+    source: ClassificationEditSourceValue = "manual"
 
 
 class IndexSyncOut(BaseModel):
@@ -692,11 +821,10 @@ class SessionInfo(BaseModel):
     tenant_id: str
     tenant_name: str
     role: RoleValue
-    all_domains: bool
+    all_domains: bool = Field(description="Explicit grant: may read every document of the workspace")
     permissions: list[str]
     memberships: list[MembershipRef]
     expires_at: UTCDatetime
-    document_visibility: Literal["owner", "domain"] = "owner"
 
 
 class SwitchTenantRequest(BaseModel):
@@ -711,27 +839,14 @@ class PasswordChange(BaseModel):
 # --------------------------------------------------------------------------- members and access
 
 
-class ScopeIn(BaseModel):
-    domain_id: str
-    include_subdomains: bool = True
-
-
-class ScopeOut(BaseModel):
-    domain_id: str
-    name: str
-    path: list[str]
-    include_subdomains: bool
-
-
 class MemberOut(BaseModel):
     membership_id: str
     user_id: str
     email: str
     display_name: str
     role: RoleValue
-    status: Literal["active", "disabled"]
-    all_domains: bool
-    scopes: list[ScopeOut]
+    status: Literal["active", "disabled", "pending"] = Field(description="pending: an access request awaiting approval")
+    all_domains: bool = Field(description="Explicit grant: may read every document of the workspace")
     last_login_at: UTCDatetime | None
     created_at: UTCDatetime
 
@@ -755,12 +870,59 @@ class MemberUpdate(BaseModel):
     display_name: str | None = Field(None, max_length=120)
 
 
+class AccessRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=256)
+    display_name: str | None = Field(None, max_length=120)
+
+
+class AccessRequestReceived(BaseModel):
+    message: str
+
+
+class MemberApproval(BaseModel):
+    role: RoleValue = "member"
+    all_domains: bool = False
+
+
+class ActivityMember(BaseModel):
+    user_id: str
+    membership_id: str
+    email: str
+    display_name: str
+    role: RoleValue
+    status: Literal["active", "disabled", "pending"]
+    last_active_at: UTCDatetime | None
+    questions: int
+    failed_questions: int
+    uploads: int
+    sign_ins: int
+    document_changes: int
+
+
+class ActivityMemberList(BaseModel):
+    days: int
+    members: list[ActivityMember]
+
+
+class ActivityEvent(BaseModel):
+    at: UTCDatetime
+    kind: Literal["question", "sign_in", "sign_out", "upload", "document", "admin", "access"]
+    title: str
+    detail: str | None = None
+    status: Literal["ok", "error"] = "ok"
+    conversation_id: str | None = None
+    document_id: str | None = None
+
+
+class ActivityTimeline(BaseModel):
+    member: ActivityMember
+    events: list[ActivityEvent]
+    next_before: UTCDatetime | None = Field(None, description="Pass as `before` for the next (older) page")
+
+
 class PasswordReset(BaseModel):
     password: str = Field(min_length=1, max_length=256)
-
-
-class ScopesUpdate(BaseModel):
-    scopes: list[ScopeIn] = Field(max_length=500)
 
 
 class DocumentPermissionIn(BaseModel):
@@ -773,11 +935,6 @@ class DocumentPermissionsUpdate(BaseModel):
     entries: list[DocumentPermissionIn] = Field(max_length=500)
 
 
-class DomainName(BaseModel):
-    domain_id: str
-    name: str
-
-
 class DocumentAccessEntry(BaseModel):
     membership_id: str
     email: str
@@ -786,14 +943,12 @@ class DocumentAccessEntry(BaseModel):
     status: Literal["active", "disabled"]
     override: Literal["allow", "deny"] | None
     can_read: bool
-    reason: Literal["tenant_admin", "all_domains", "allowed_override", "denied_override", "domains",
-                    "missing_domains", "unclassified", "owner", "not_owner"]
-    missing_domains: list[DomainName]
+    reason: Literal["tenant_admin", "owner", "denied_override", "all_domains", "allowed_override", "not_shared"]
 
 
 class DocumentAccessOut(BaseModel):
     document_id: str
-    policy: str = Field(description="How multi-domain documents are evaluated")
+    policy: str = Field(description="How document access is decided")
     members: list[DocumentAccessEntry]
 
 
@@ -843,4 +998,150 @@ class QueryLogDetail(QueryLogSummary):
     scope: dict[str, Any] | None
 
 
+class ConversationOut(BaseModel):
+    id: str
+    title: str
+    created_at: UTCDatetime
+    updated_at: UTCDatetime
+    turn_count: int
+
+
+class ConversationList(BaseModel):
+    conversations: list[ConversationOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class ConversationUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class ConversationTurn(AskResponse):
+    asked_at: UTCDatetime
+    k: int
+    status: Literal["ok", "error"]
+    error_code: str | None = None
+
+
+class ConversationDetail(ConversationOut):
+    turns: list[ConversationTurn] = Field(description="Oldest first. Passages are re-read from the live index with "
+                                                      "the reader's current access; deleted ones are marked unavailable.")
+
+
 AskResponse.model_rebuild()
+ConversationTurn.model_rebuild()
+
+
+# =========================================================================== retrieval evaluation
+
+
+class EvalDatasetInfo(BaseModel):
+    name: str
+    valid: bool
+    error: str | None = Field(None, description="Why the dataset cannot be used (when not valid)")
+    version: str | None = None
+    purpose: Literal["smoke_test", "benchmark"] | None = None
+    description: str | None = None
+    mode: Literal["corpus", "live"] | None = Field(
+        None, description="corpus: brings its own documents (evaluation tenant); live: runs on this workspace")
+    query_count: int | None = None
+    categories: dict[str, int] | None = None
+    corpus_documents: int | None = None
+    labels_verified: bool | None = None
+    unverified_queries: int | None = None
+    sha256: str | None = None
+
+
+class EvalDatasetList(BaseModel):
+    datasets: list[EvalDatasetInfo]
+
+
+class EvaluationRunRequest(BaseModel):
+    dataset: str = Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,63}$")
+    allow_unverified: bool = Field(
+        False, description="Run even if some relevance labels are not verified (the run is marked preliminary)")
+
+
+class MetricValue(BaseModel):
+    mean: float | None = Field(description="Mean over the queries where the metric is defined")
+    n: int = Field(description="Number of queries the mean is over")
+
+
+class EvaluationRunSummary(ORM):
+    id: str
+    status: Literal["running", "succeeded", "failed"]
+    error: str | None
+    actor: str
+    dataset_name: str
+    dataset_version: str
+    dataset_sha256: str
+    dataset_purpose: Literal["smoke_test", "benchmark"]
+    labels_verified: bool
+    preliminary: bool = Field(description="Smoke-test dataset or unverified labels: not a meaningful baseline")
+    mode: Literal["corpus", "live"]
+    embedding_model: str
+    index_version: str
+    collection_name: str
+    retrieval_config: dict[str, Any]
+    query_count: int
+    scored_query_count: int
+    invalid_query_count: int
+    overall: dict[str, MetricValue] | None = Field(None, description="Aggregate metrics over scored queries")
+    started_at: UTCDatetime
+    finished_at: UTCDatetime | None
+    duration_ms: int | None
+
+
+class EvaluationRunList(BaseModel):
+    runs: list[EvaluationRunSummary]
+    total: int
+    limit: int
+    offset: int
+
+
+class ExpectedPassage(BaseModel):
+    key: str
+    document: str
+    quote: str
+    grade: int = Field(description="3 directly answers, 2 relevant, 1 partially relevant")
+    note: str | None = None
+    matching_chunk_ids: list[str] = Field(description="Chunks of the document containing the quote")
+    found_at_rank: int | None = Field(description="Rank at which it was first retrieved (None: not in the top 10)")
+
+
+class RetrievedPassage(BaseModel):
+    rank: int
+    chunk_id: str
+    document_id: str
+    document: str = Field(description="Corpus key (corpus mode) or filename")
+    filename: str
+    page: int | None = None
+    section_title: str | None = None
+    distance: float
+    grade: int = Field(description="Best grade of the expected passages this chunk contains; 0 = not relevant")
+    judgments: list[str]
+    text: str = Field(description="Snapshot of the chunk text when the run executed")
+    truncated: bool
+    retrieval: dict[str, Any] | None = Field(
+        None, description="Strategy used for the query and this passage's dense / keyword rank")
+
+
+class EvaluationQueryOut(ORM):
+    query_id: str
+    category: str
+    query: str
+    status: Literal["scored", "unanswerable", "invalid_labels"]
+    error: str | None
+    expected: list[ExpectedPassage]
+    retrieved: list[RetrievedPassage]
+    metrics: dict[str, float | None]
+    first_relevant_rank: int | None
+    top_distance: float | None
+    latency_ms: int | None
+
+
+class EvaluationRunDetail(EvaluationRunSummary):
+    metrics: dict[str, Any] | None = Field(
+        None, description="overall, by_category, unanswerable (top distances), answerable_top_distance, missed_queries")
+    results: list[EvaluationQueryOut]

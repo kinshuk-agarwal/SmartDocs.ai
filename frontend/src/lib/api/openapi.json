@@ -1,6 +1,268 @@
 {
   "components": {
     "schemas": {
+      "AccessRequest": {
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "maxLength": 320,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "AccessRequest",
+        "type": "object"
+      },
+      "AccessRequestReceived": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "AccessRequestReceived",
+        "type": "object"
+      },
+      "ActivityEvent": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "kind": {
+            "enum": [
+              "question",
+              "sign_in",
+              "sign_out",
+              "upload",
+              "document",
+              "admin",
+              "access"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "default": "ok",
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "title"
+        ],
+        "title": "ActivityEvent",
+        "type": "object"
+      },
+      "ActivityMember": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "document_changes": {
+            "title": "Document Changes",
+            "type": "integer"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "failed_questions": {
+            "title": "Failed Questions",
+            "type": "integer"
+          },
+          "last_active_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active At"
+          },
+          "membership_id": {
+            "title": "Membership Id",
+            "type": "string"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "tenant_admin",
+              "knowledge_manager",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "sign_ins": {
+            "title": "Sign Ins",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "disabled",
+              "pending"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "uploads": {
+            "title": "Uploads",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "membership_id",
+          "email",
+          "display_name",
+          "role",
+          "status",
+          "last_active_at",
+          "questions",
+          "failed_questions",
+          "uploads",
+          "sign_ins",
+          "document_changes"
+        ],
+        "title": "ActivityMember",
+        "type": "object"
+      },
+      "ActivityMemberList": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityMember"
+            },
+            "title": "Members",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "members"
+        ],
+        "title": "ActivityMemberList",
+        "type": "object"
+      },
+      "ActivityTimeline": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "member": {
+            "$ref": "#/components/schemas/ActivityMember"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `before` for the next (older) page",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "member",
+          "events"
+        ],
+        "title": "ActivityTimeline",
+        "type": "object"
+      },
       "AskResponse": {
         "properties": {
           "answer": {
@@ -14,6 +276,29 @@
             },
             "title": "Citations",
             "type": "array"
+          },
+          "clarification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Clarification"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the question was too ambiguous to answer: what to clarify, with options"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The chat conversation this answer belongs to",
+            "title": "Conversation Id"
           },
           "document_ids": {
             "description": "Documents the search was restricted to; empty means all readable documents",
@@ -34,6 +319,50 @@
             ],
             "description": "Knowledge domain the search was restricted to",
             "title": "Domain Id"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the retrieved passages were sufficient"
+          },
+          "follow_up": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowUpOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the question was read as a follow-up: what was searched for, and how"
+          },
+          "graph": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Knowledge-graph facts used for the answer (relationship / multi-entity questions)"
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionIntent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the question was understood (deterministic)"
           },
           "knowledge_areas": {
             "anyOf": [
@@ -107,6 +436,36 @@
             },
             "title": "Files",
             "type": "array"
+          },
+          "primary_domain_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Top-level knowledge domain of the new documents; omit to upload them unclassified",
+            "title": "Primary Domain Id"
+          },
+          "subdomain_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional subdomain of primary_domain_id (it implies its parent)",
+            "title": "Subdomain Id"
+          },
+          "temporary": {
+            "default": false,
+            "description": "Temporary upload: the new documents, their extracted text, chunks and vectors are purged when this sign-in session ends (sign-out, expiry or revocation)",
+            "title": "Temporary",
+            "type": "boolean"
           }
         },
         "required": [
@@ -371,6 +730,53 @@
         "title": "ChunkingConfig",
         "type": "object"
       },
+      "Clarification": {
+        "properties": {
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ClarificationOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "Clarification",
+        "type": "object"
+      },
+      "ClarificationOption": {
+        "properties": {
+          "document_ids": {
+            "description": "Documents to restrict it to",
+            "items": {
+              "type": "string"
+            },
+            "title": "Document Ids",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "query": {
+            "description": "The question to ask instead",
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "query"
+        ],
+        "title": "ClarificationOption",
+        "type": "object"
+      },
       "ClassificationDocumentType": {
         "properties": {
           "enabled": {
@@ -457,7 +863,8 @@
               "manual",
               "api",
               "import",
-              "rule"
+              "rule",
+              "upload"
             ],
             "title": "Source",
             "type": "string"
@@ -775,6 +1182,326 @@
         "title": "ClusterSummary",
         "type": "object"
       },
+      "ConversationDetail": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "turn_count": {
+            "title": "Turn Count",
+            "type": "integer"
+          },
+          "turns": {
+            "description": "Oldest first. Passages are re-read from the live index with the reader's current access; deleted ones are marked unavailable.",
+            "items": {
+              "$ref": "#/components/schemas/ConversationTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "updated_at",
+          "turn_count",
+          "turns"
+        ],
+        "title": "ConversationDetail",
+        "type": "object"
+      },
+      "ConversationList": {
+        "properties": {
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationOut"
+            },
+            "title": "Conversations",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversations",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ConversationList",
+        "type": "object"
+      },
+      "ConversationOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "turn_count": {
+            "title": "Turn Count",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "updated_at",
+          "turn_count"
+        ],
+        "title": "ConversationOut",
+        "type": "object"
+      },
+      "ConversationTurn": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "asked_at": {
+            "format": "date-time",
+            "title": "Asked At",
+            "type": "string"
+          },
+          "citations": {
+            "description": "Ranks of the source documents the answer cites, in order of first citation",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "clarification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Clarification"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the question was too ambiguous to answer: what to clarify, with options"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The chat conversation this answer belongs to",
+            "title": "Conversation Id"
+          },
+          "document_ids": {
+            "description": "Documents the search was restricted to; empty means all readable documents",
+            "items": {
+              "type": "string"
+            },
+            "title": "Document Ids",
+            "type": "array"
+          },
+          "domain_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Knowledge domain the search was restricted to",
+            "title": "Domain Id"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the retrieved passages were sufficient"
+          },
+          "follow_up": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowUpOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the question was read as a follow-up: what was searched for, and how"
+          },
+          "graph": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Knowledge-graph facts used for the answer (relationship / multi-entity questions)"
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionIntent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the question was understood (deterministic)"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "knowledge_areas": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeAreas"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "query_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ID of this question in the query history",
+            "title": "Query Id"
+          },
+          "source_documents": {
+            "items": {
+              "$ref": "#/components/schemas/SourceDocument"
+            },
+            "title": "Source Documents",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trace": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Retrieval and generation timings and counts",
+            "title": "Trace"
+          }
+        },
+        "required": [
+          "query",
+          "answer",
+          "sources",
+          "source_documents",
+          "asked_at",
+          "k",
+          "status"
+        ],
+        "title": "ConversationTurn",
+        "type": "object"
+      },
+      "ConversationUpdate": {
+        "properties": {
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "ConversationUpdate",
+        "type": "object"
+      },
       "DeleteResponse": {
         "properties": {
           "chunks_removed": {
@@ -826,13 +1553,6 @@
             "title": "Membership Id",
             "type": "string"
           },
-          "missing_domains": {
-            "items": {
-              "$ref": "#/components/schemas/DomainName"
-            },
-            "title": "Missing Domains",
-            "type": "array"
-          },
           "override": {
             "anyOf": [
               {
@@ -851,14 +1571,11 @@
           "reason": {
             "enum": [
               "tenant_admin",
+              "owner",
+              "denied_override",
               "all_domains",
               "allowed_override",
-              "denied_override",
-              "domains",
-              "missing_domains",
-              "unclassified",
-              "owner",
-              "not_owner"
+              "not_shared"
             ],
             "title": "Reason",
             "type": "string"
@@ -889,8 +1606,7 @@
           "status",
           "override",
           "can_read",
-          "reason",
-          "missing_domains"
+          "reason"
         ],
         "title": "DocumentAccessEntry",
         "type": "object"
@@ -909,7 +1625,7 @@
             "type": "array"
           },
           "policy": {
-            "description": "How multi-domain documents are evaluated",
+            "description": "How document access is decided",
             "title": "Policy",
             "type": "string"
           }
@@ -1058,6 +1774,12 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "temporary": {
+            "default": false,
+            "description": "Temporary upload: purged when the uploader's session ends",
+            "title": "Temporary",
+            "type": "boolean"
           },
           "tenant_id": {
             "title": "Tenant Id",
@@ -1318,6 +2040,12 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "temporary": {
+            "default": false,
+            "description": "Temporary upload: purged when the uploader's session ends",
+            "title": "Temporary",
+            "type": "boolean"
           },
           "tenant_id": {
             "title": "Tenant Id",
@@ -1779,24 +2507,6 @@
         "title": "DomainList",
         "type": "object"
       },
-      "DomainName": {
-        "properties": {
-          "domain_id": {
-            "title": "Domain Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain_id",
-          "name"
-        ],
-        "title": "DomainName",
-        "type": "object"
-      },
       "DomainOut": {
         "properties": {
           "aliases": {
@@ -2204,6 +2914,978 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "EvalDatasetInfo": {
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories"
+          },
+          "corpus_documents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corpus Documents"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the dataset cannot be used (when not valid)",
+            "title": "Error"
+          },
+          "labels_verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Labels Verified"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "corpus",
+                  "live"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "corpus: brings its own documents (evaluation tenant); live: runs on this workspace",
+            "title": "Mode"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "enum": [
+                  "smoke_test",
+                  "benchmark"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          },
+          "query_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query Count"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "unverified_queries": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unverified Queries"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "name",
+          "valid"
+        ],
+        "title": "EvalDatasetInfo",
+        "type": "object"
+      },
+      "EvalDatasetList": {
+        "properties": {
+          "datasets": {
+            "items": {
+              "$ref": "#/components/schemas/EvalDatasetInfo"
+            },
+            "title": "Datasets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "datasets"
+        ],
+        "title": "EvalDatasetList",
+        "type": "object"
+      },
+      "EvaluationQueryOut": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "expected": {
+            "items": {
+              "$ref": "#/components/schemas/ExpectedPassage"
+            },
+            "title": "Expected",
+            "type": "array"
+          },
+          "first_relevant_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Relevant Rank"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "query_id": {
+            "title": "Query Id",
+            "type": "string"
+          },
+          "retrieved": {
+            "items": {
+              "$ref": "#/components/schemas/RetrievedPassage"
+            },
+            "title": "Retrieved",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "scored",
+              "unanswerable",
+              "invalid_labels"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "top_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Distance"
+          }
+        },
+        "required": [
+          "query_id",
+          "category",
+          "query",
+          "status",
+          "error",
+          "expected",
+          "retrieved",
+          "metrics",
+          "first_relevant_rank",
+          "top_distance",
+          "latency_ms"
+        ],
+        "title": "EvaluationQueryOut",
+        "type": "object"
+      },
+      "EvaluationRunDetail": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "dataset_name": {
+            "title": "Dataset Name",
+            "type": "string"
+          },
+          "dataset_purpose": {
+            "enum": [
+              "smoke_test",
+              "benchmark"
+            ],
+            "title": "Dataset Purpose",
+            "type": "string"
+          },
+          "dataset_sha256": {
+            "title": "Dataset Sha256",
+            "type": "string"
+          },
+          "dataset_version": {
+            "title": "Dataset Version",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "embedding_model": {
+            "title": "Embedding Model",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "index_version": {
+            "title": "Index Version",
+            "type": "string"
+          },
+          "invalid_query_count": {
+            "title": "Invalid Query Count",
+            "type": "integer"
+          },
+          "labels_verified": {
+            "title": "Labels Verified",
+            "type": "boolean"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "overall, by_category, unanswerable (top distances), answerable_top_distance, missed_queries",
+            "title": "Metrics"
+          },
+          "mode": {
+            "enum": [
+              "corpus",
+              "live"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "overall": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/MetricValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Aggregate metrics over scored queries",
+            "title": "Overall"
+          },
+          "preliminary": {
+            "description": "Smoke-test dataset or unverified labels: not a meaningful baseline",
+            "title": "Preliminary",
+            "type": "boolean"
+          },
+          "query_count": {
+            "title": "Query Count",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationQueryOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "retrieval_config": {
+            "additionalProperties": true,
+            "title": "Retrieval Config",
+            "type": "object"
+          },
+          "scored_query_count": {
+            "title": "Scored Query Count",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "error",
+          "actor",
+          "dataset_name",
+          "dataset_version",
+          "dataset_sha256",
+          "dataset_purpose",
+          "labels_verified",
+          "preliminary",
+          "mode",
+          "embedding_model",
+          "index_version",
+          "collection_name",
+          "retrieval_config",
+          "query_count",
+          "scored_query_count",
+          "invalid_query_count",
+          "started_at",
+          "finished_at",
+          "duration_ms",
+          "results"
+        ],
+        "title": "EvaluationRunDetail",
+        "type": "object"
+      },
+      "EvaluationRunList": {
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationRunSummary"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "EvaluationRunList",
+        "type": "object"
+      },
+      "EvaluationRunRequest": {
+        "properties": {
+          "allow_unverified": {
+            "default": false,
+            "description": "Run even if some relevance labels are not verified (the run is marked preliminary)",
+            "title": "Allow Unverified",
+            "type": "boolean"
+          },
+          "dataset": {
+            "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+            "title": "Dataset",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset"
+        ],
+        "title": "EvaluationRunRequest",
+        "type": "object"
+      },
+      "EvaluationRunSummary": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "collection_name": {
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "dataset_name": {
+            "title": "Dataset Name",
+            "type": "string"
+          },
+          "dataset_purpose": {
+            "enum": [
+              "smoke_test",
+              "benchmark"
+            ],
+            "title": "Dataset Purpose",
+            "type": "string"
+          },
+          "dataset_sha256": {
+            "title": "Dataset Sha256",
+            "type": "string"
+          },
+          "dataset_version": {
+            "title": "Dataset Version",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "embedding_model": {
+            "title": "Embedding Model",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "index_version": {
+            "title": "Index Version",
+            "type": "string"
+          },
+          "invalid_query_count": {
+            "title": "Invalid Query Count",
+            "type": "integer"
+          },
+          "labels_verified": {
+            "title": "Labels Verified",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "corpus",
+              "live"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "overall": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/MetricValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Aggregate metrics over scored queries",
+            "title": "Overall"
+          },
+          "preliminary": {
+            "description": "Smoke-test dataset or unverified labels: not a meaningful baseline",
+            "title": "Preliminary",
+            "type": "boolean"
+          },
+          "query_count": {
+            "title": "Query Count",
+            "type": "integer"
+          },
+          "retrieval_config": {
+            "additionalProperties": true,
+            "title": "Retrieval Config",
+            "type": "object"
+          },
+          "scored_query_count": {
+            "title": "Scored Query Count",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "error",
+          "actor",
+          "dataset_name",
+          "dataset_version",
+          "dataset_sha256",
+          "dataset_purpose",
+          "labels_verified",
+          "preliminary",
+          "mode",
+          "embedding_model",
+          "index_version",
+          "collection_name",
+          "retrieval_config",
+          "query_count",
+          "scored_query_count",
+          "invalid_query_count",
+          "started_at",
+          "finished_at",
+          "duration_ms"
+        ],
+        "title": "EvaluationRunSummary",
+        "type": "object"
+      },
+      "EvidenceCheck": {
+        "properties": {
+          "identifiers_found": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifiers Found"
+          },
+          "missing_subjects": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Compared or related subjects without evidence",
+            "title": "Missing Subjects"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sufficient": {
+            "title": "Sufficient",
+            "type": "boolean"
+          },
+          "term_coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Share of the question's key terms found in the passages",
+            "title": "Term Coverage"
+          },
+          "top_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Distance"
+          }
+        },
+        "required": [
+          "sufficient",
+          "reason"
+        ],
+        "title": "EvidenceCheck",
+        "type": "object"
+      },
+      "ExpectedPassage": {
+        "properties": {
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "found_at_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rank at which it was first retrieved (None: not in the top 10)",
+            "title": "Found At Rank"
+          },
+          "grade": {
+            "description": "3 directly answers, 2 relevant, 1 partially relevant",
+            "title": "Grade",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "matching_chunk_ids": {
+            "description": "Chunks of the document containing the quote",
+            "items": {
+              "type": "string"
+            },
+            "title": "Matching Chunk Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "document",
+          "quote",
+          "grade",
+          "matching_chunk_ids",
+          "found_at_rank"
+        ],
+        "title": "ExpectedPassage",
+        "type": "object"
+      },
+      "FollowUpOut": {
+        "properties": {
+          "document_ids": {
+            "description": "Documents carried over from the previous answer",
+            "items": {
+              "type": "string"
+            },
+            "title": "Document Ids",
+            "type": "array"
+          },
+          "method": {
+            "enum": [
+              "rule",
+              "llm"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "resolved_query": {
+            "description": "What was searched for",
+            "title": "Resolved Query",
+            "type": "string"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Answer length / detail instruction taken from the question",
+            "title": "Style"
+          }
+        },
+        "required": [
+          "resolved_query",
+          "method",
+          "reason"
+        ],
+        "title": "FollowUpOut",
+        "type": "object"
+      },
+      "GraphEvidence": {
+        "properties": {
+          "entities": {
+            "description": "Entities the question names",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/GraphFactOut"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "paths": {
+            "description": "Entity paths connecting them",
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "used",
+          "reason"
+        ],
+        "title": "GraphEvidence",
+        "type": "object"
+      },
+      "GraphFactOut": {
+        "properties": {
+          "chunk_id": {
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "relation": {
+            "enum": [
+              "depends_on",
+              "integrates_with",
+              "manages",
+              "uses",
+              "belongs_to",
+              "triggers"
+            ],
+            "title": "Relation",
+            "type": "string"
+          },
+          "sentence": {
+            "description": "The sentence in the document that states this relation",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "relation",
+          "target",
+          "document_id",
+          "filename",
+          "chunk_id",
+          "sentence"
+        ],
+        "title": "GraphFactOut",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2371,6 +4053,12 @@
       },
       "JobDetail": {
         "properties": {
+          "attempts": {
+            "default": 0,
+            "description": "Processing attempts so far (automatic retries included)",
+            "title": "Attempts",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2425,8 +4113,26 @@
             "title": "Job Type",
             "type": "string"
           },
+          "max_attempts": {
+            "default": 3,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
           "metrics": {
             "$ref": "#/components/schemas/JobMetrics"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Queued for an automatic retry not before this",
+            "title": "Next Attempt At"
           },
           "parent_job_id": {
             "anyOf": [
@@ -2487,6 +4193,18 @@
       },
       "JobItemOut": {
         "properties": {
+          "current_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stage being processed right now (running items)",
+            "title": "Current Stage"
+          },
           "document_id": {
             "anyOf": [
               {
@@ -2768,6 +4486,8 @@
       },
       "JobStatus": {
         "enum": [
+          "receiving",
+          "queued",
           "running",
           "succeeded",
           "partially_failed",
@@ -2779,6 +4499,12 @@
       },
       "JobSummary": {
         "properties": {
+          "attempts": {
+            "default": 0,
+            "description": "Processing attempts so far (automatic retries included)",
+            "title": "Attempts",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2825,6 +4551,24 @@
           "job_type": {
             "title": "Job Type",
             "type": "string"
+          },
+          "max_attempts": {
+            "default": 3,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Queued for an automatic retry not before this",
+            "title": "Next Attempt At"
           },
           "parent_job_id": {
             "anyOf": [
@@ -2999,6 +4743,27 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "MemberApproval": {
+        "properties": {
+          "all_domains": {
+            "default": false,
+            "title": "All Domains",
+            "type": "boolean"
+          },
+          "role": {
+            "default": "member",
+            "enum": [
+              "tenant_admin",
+              "knowledge_manager",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "title": "MemberApproval",
+        "type": "object"
+      },
       "MemberCreate": {
         "properties": {
           "all_domains": {
@@ -3073,6 +4838,7 @@
       "MemberOut": {
         "properties": {
           "all_domains": {
+            "description": "Explicit grant: may read every document of the workspace",
             "title": "All Domains",
             "type": "boolean"
           },
@@ -3114,17 +4880,12 @@
             "title": "Role",
             "type": "string"
           },
-          "scopes": {
-            "items": {
-              "$ref": "#/components/schemas/ScopeOut"
-            },
-            "title": "Scopes",
-            "type": "array"
-          },
           "status": {
+            "description": "pending: an access request awaiting approval",
             "enum": [
               "active",
-              "disabled"
+              "disabled",
+              "pending"
             ],
             "title": "Status",
             "type": "string"
@@ -3142,7 +4903,6 @@
           "role",
           "status",
           "all_domains",
-          "scopes",
           "last_login_at",
           "created_at"
         ],
@@ -3569,6 +5329,33 @@
           "updated_at"
         ],
         "title": "MetadataValueOut",
+        "type": "object"
+      },
+      "MetricValue": {
+        "properties": {
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mean over the queries where the metric is defined",
+            "title": "Mean"
+          },
+          "n": {
+            "description": "Number of queries the mean is over",
+            "title": "N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mean",
+          "n"
+        ],
+        "title": "MetricValue",
         "type": "object"
       },
       "ParentChunkList": {
@@ -4112,86 +5899,204 @@
         "title": "QueryLogSummary",
         "type": "object"
       },
-      "ScopeIn": {
+      "QuestionIntent": {
         "properties": {
-          "domain_id": {
-            "title": "Domain Id",
-            "type": "string"
+          "documents": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Documents",
+            "type": "array"
           },
-          "include_subdomains": {
-            "default": true,
-            "title": "Include Subdomains",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "domain_id"
-        ],
-        "title": "ScopeIn",
-        "type": "object"
-      },
-      "ScopeOut": {
-        "properties": {
-          "domain_id": {
-            "title": "Domain Id",
-            "type": "string"
-          },
-          "include_subdomains": {
-            "title": "Include Subdomains",
-            "type": "boolean"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "path": {
+          "identifiers": {
             "items": {
               "type": "string"
             },
-            "title": "Path",
+            "title": "Identifiers",
             "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Subjects",
+            "type": "array"
+          },
+          "type": {
+            "description": "blocked: refused before retrieval as an attempt to override the rules or extract the prompt",
+            "enum": [
+              "factual",
+              "identifier",
+              "summary",
+              "comparison",
+              "relationship",
+              "ambiguous",
+              "blocked"
+            ],
+            "title": "Type",
+            "type": "string"
           }
         },
         "required": [
-          "domain_id",
-          "name",
-          "path",
-          "include_subdomains"
+          "type",
+          "reason"
         ],
-        "title": "ScopeOut",
+        "title": "QuestionIntent",
         "type": "object"
       },
-      "ScopesUpdate": {
+      "RetrievedPassage": {
         "properties": {
-          "scopes": {
+          "chunk_id": {
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "distance": {
+            "title": "Distance",
+            "type": "number"
+          },
+          "document": {
+            "description": "Corpus key (corpus mode) or filename",
+            "title": "Document",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "grade": {
+            "description": "Best grade of the expected passages this chunk contains; 0 = not relevant",
+            "title": "Grade",
+            "type": "integer"
+          },
+          "judgments": {
             "items": {
-              "$ref": "#/components/schemas/ScopeIn"
+              "type": "string"
             },
-            "maxItems": 500,
-            "title": "Scopes",
+            "title": "Judgments",
             "type": "array"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "retrieval": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Strategy used for the query and this passage's dense / keyword rank",
+            "title": "Retrieval"
+          },
+          "section_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Title"
+          },
+          "text": {
+            "description": "Snapshot of the chunk text when the run executed",
+            "title": "Text",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "required": [
-          "scopes"
+          "rank",
+          "chunk_id",
+          "document_id",
+          "document",
+          "filename",
+          "distance",
+          "grade",
+          "judgments",
+          "text",
+          "truncated"
         ],
-        "title": "ScopesUpdate",
+        "title": "RetrievedPassage",
+        "type": "object"
+      },
+      "ServiceTopology": {
+        "description": "Runtime health of every component and the data flows between them (smartdocs_ai.health).",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/TopologyEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/TopologyNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "refresh_seconds": {
+            "title": "Refresh Seconds",
+            "type": "integer"
+          },
+          "window_hours": {
+            "title": "Window Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "generated_at",
+          "window_hours",
+          "refresh_seconds",
+          "nodes",
+          "edges"
+        ],
+        "title": "ServiceTopology",
         "type": "object"
       },
       "SessionInfo": {
         "properties": {
           "all_domains": {
+            "description": "Explicit grant: may read every document of the workspace",
             "title": "All Domains",
             "type": "boolean"
-          },
-          "document_visibility": {
-            "default": "owner",
-            "enum": [
-              "owner",
-              "domain"
-            ],
-            "title": "Document Visibility",
-            "type": "string"
           },
           "expires_at": {
             "format": "date-time",
@@ -4518,7 +6423,11 @@
             "type": "string"
           },
           "ingestion_mode": {
-            "description": "'synchronous': uploads and reindexing finish within the request",
+            "description": "'worker': uploads are queued and processed by a background worker; 'inline': the request processes them before returning",
+            "enum": [
+              "worker",
+              "inline"
+            ],
             "title": "Ingestion Mode",
             "type": "string"
           },
@@ -4670,8 +6579,223 @@
         "title": "TemplateSubdomain",
         "type": "object"
       },
+      "TopologyCheck": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "degraded",
+                  "down",
+                  "idle",
+                  "inactive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "TopologyCheck",
+        "type": "object"
+      },
+      "TopologyEdge": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "pipeline": {
+            "enum": [
+              "ingestion",
+              "query"
+            ],
+            "title": "Pipeline",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "traffic": {
+            "description": "Flows observed over this connection in the window",
+            "title": "Traffic",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "target",
+          "label",
+          "pipeline",
+          "enabled",
+          "traffic"
+        ],
+        "title": "TopologyEdge",
+        "type": "object"
+      },
+      "TopologyError": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "message"
+        ],
+        "title": "TopologyError",
+        "type": "object"
+      },
+      "TopologyNode": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/TopologyCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/TopologyError"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "pipelines": {
+            "items": {
+              "enum": [
+                "ingestion",
+                "query"
+              ],
+              "type": "string"
+            },
+            "title": "Pipelines",
+            "type": "array"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded",
+              "down",
+              "idle",
+              "inactive"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "role",
+          "pipelines",
+          "optional",
+          "status",
+          "summary",
+          "checks",
+          "errors"
+        ],
+        "title": "TopologyNode",
+        "type": "object"
+      },
       "UploadItem": {
         "properties": {
+          "classification": {
+            "anyOf": [
+              {
+                "enum": [
+                  "applied",
+                  "kept_existing",
+                  "not_applied"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when a scope was requested: 'applied' (new document classified with it), 'kept_existing' (new version of an existing document; its classification is unchanged), 'not_applied' (duplicate, or no document was created)",
+            "title": "Classification"
+          },
           "document_id": {
             "anyOf": [
               {
@@ -4780,6 +6904,18 @@
           "job_status": {
             "title": "Job Status",
             "type": "string"
+          },
+          "scope_domain_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The domain new documents were classified under (the subdomain if one was chosen)",
+            "title": "Scope Domain Id"
           },
           "uploaded": {
             "description": "Filenames accepted (indexed, or detected as duplicates)",
@@ -5089,6 +7225,7 @@
   "paths": {
     "/add_docs": {
       "post": {
+        "description": "Upload and index files. The optional scope classifies *newly created* documents (source\n``upload``); new versions of existing documents keep their classification. The scope is\nvalidated before anything is stored. Classification never affects who can read a document.",
         "operationId": "upload_docs_add_docs_post",
         "requestBody": {
           "content": {
@@ -5193,6 +7330,211 @@
           }
         },
         "summary": "Upload Docs"
+      }
+    },
+    "/admin/activity": {
+      "get": {
+        "description": "Every member of the workspace with what they did in the last ``days`` (tenant admins).",
+        "operationId": "activity_members_admin_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityMemberList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "Activity Members"
+      }
+    },
+    "/admin/activity/{user_id}": {
+      "get": {
+        "description": "One member's actions, newest first: questions, sign-ins, uploads, document and admin changes.\nViewing it is recorded in the audit log.",
+        "operationId": "activity_timeline_admin_activity__user_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events before this time (paging)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events before this time (paging)",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only these kinds: question, sign_in, sign_out, upload, document, admin, access",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these kinds: question, sign_in, sign_out, upload, document, admin, access",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityTimeline"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found (or not visible to the signed-in user)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "Activity Timeline"
       }
     },
     "/admin/members": {
@@ -5519,6 +7861,106 @@
         "summary": "Update Member"
       }
     },
+    "/admin/members/{membership_id}/approve": {
+      "post": {
+        "description": "Approve a pending access request with a role; the person can then sign in.",
+        "operationId": "approve_member_admin_members__membership_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "membership_id",
+            "required": true,
+            "schema": {
+              "title": "Membership Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found (or not visible to the signed-in user)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "Approve Member"
+      }
+    },
     "/admin/members/{membership_id}/password": {
       "post": {
         "description": "Set a new password for an account that belongs only to this workspace; ends its sessions.",
@@ -5622,10 +8064,10 @@
         "summary": "Reset Member Password"
       }
     },
-    "/admin/members/{membership_id}/scopes": {
-      "put": {
-        "description": "Replace the knowledge domains (and optionally their subdomains) this member may read.",
-        "operationId": "set_member_scopes_admin_members__membership_id__scopes_put",
+    "/admin/members/{membership_id}/reject": {
+      "post": {
+        "description": "Decline a pending access request (the account is removed unless it belongs to another workspace).",
+        "operationId": "reject_member_admin_members__membership_id__reject_post",
         "parameters": [
           {
             "in": "path",
@@ -5637,36 +8079,9 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ScopesUpdate"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberOut"
-                }
-              }
-            },
+          "204": {
             "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Invalid request or rejected upload"
           },
           "401": {
             "content": {
@@ -5698,15 +8113,25 @@
             },
             "description": "Resource not found (or not visible to the signed-in user)"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             },
-            "description": "Request validation failed"
+            "description": "Validation Error"
           },
           "500": {
             "content": {
@@ -5719,12 +8144,12 @@
             "description": "Internal server error (details are logged server-side, never returned)"
           }
         },
-        "summary": "Set Member Scopes"
+        "summary": "Reject Member"
       }
     },
     "/ask": {
       "get": {
-        "description": "Answer from the documents the signed-in user may read. Authorization is applied to the vector\nsearch, to SQL hydration and to section expansion; nothing else is ever retrieved or cited.",
+        "description": "Answer from the documents the signed-in user may read. Authorization is applied to the vector\nsearch, to SQL hydration and to section expansion; nothing else is ever retrieved or cited.\n``domain_id`` narrows *retrieval* to a knowledge domain; it never widens what may be read.\nIn a conversation, a follow-up (\"tell me more\", \"summarize both documents\", \"who owns it?\") is\nunderstood from the earlier turns; the documents it may read are the same as for any question.",
         "operationId": "ask_ask_get",
         "parameters": [
           {
@@ -5785,6 +8210,36 @@
               ],
               "description": "Only search documents in this knowledge domain (and its subdomains)",
               "title": "Domain Id"
+            }
+          },
+          {
+            "description": "Continue this chat conversation (follow-ups use its earlier turns)",
+            "in": "query",
+            "name": "conversation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Continue this chat conversation (follow-ups use its earlier turns)",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "description": "Start a new chat conversation with this question",
+            "in": "query",
+            "name": "new_conversation",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Start a new chat conversation with this question",
+              "title": "New Conversation",
+              "type": "boolean"
             }
           }
         ],
@@ -5875,7 +8330,7 @@
     },
     "/auth/login": {
       "post": {
-        "description": "Sign in with e-mail and password. Sets an HttpOnly session cookie.",
+        "description": "Sign in with e-mail and password. Sets an HttpOnly session cookie. Also purges temporary\ndocuments of sessions that have ended without a sign-out (expired or revoked).",
         "operationId": "login_auth_login_post",
         "requestBody": {
           "content": {
@@ -5954,7 +8409,7 @@
     },
     "/auth/logout": {
       "post": {
-        "description": "End the current session (idempotent).",
+        "description": "End the current session (idempotent) and purge its temporary documents: their stored files,\nextracted text, chunks, graph evidence and vectors. Other sessions and users are not affected.",
         "operationId": "logout_auth_logout_post",
         "responses": {
           "204": {
@@ -6054,6 +8509,75 @@
           }
         },
         "summary": "Change Password"
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "description": "Request an account. It stays pending, and cannot sign in, until a workspace admin approves it\n(Members). The reply never says whether the e-mail already has an account.",
+        "operationId": "register_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestReceived"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many failed sign-in attempts"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "Register"
       }
     },
     "/auth/session": {
@@ -6255,6 +8779,327 @@
           }
         },
         "summary": "Cluster Summary"
+      }
+    },
+    "/conversations": {
+      "get": {
+        "description": "The caller's own chat conversations in this workspace, most recently active first.",
+        "operationId": "list_conversations_conversations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "List Conversations"
+      }
+    },
+    "/conversations/{conversation_id}": {
+      "delete": {
+        "description": "Delete a conversation and its turns (they also leave the query history).",
+        "operationId": "delete_conversation_conversations__conversation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found (or not visible to the signed-in user)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "Delete Conversation"
+      },
+      "get": {
+        "operationId": "get_conversation_conversations__conversation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found (or not visible to the signed-in user)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "Get Conversation"
+      },
+      "patch": {
+        "operationId": "rename_conversation_conversations__conversation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found (or not visible to the signed-in user)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "Rename Conversation"
       }
     },
     "/documents": {
@@ -7013,7 +9858,7 @@
         "summary": "Get Classification"
       },
       "patch": {
-        "description": "Change a document's domains, document type, external ID, custom metadata or review flag.\n\nA scoped classifier can only assign domains it was granted; assignments to other domains are\nkept as they are. Vector metadata is patched in place (no re-embedding).",
+        "description": "Change a document's domains, document type, external ID, custom metadata or review flag.\n\nClassifiers may classify any document they can read. Classification never changes who can read\nthe document. Vector metadata is patched in place (no re-embedding).",
         "operationId": "update_classification_documents__document_id__classification_patch",
         "parameters": [
           {
@@ -7520,6 +10365,315 @@
         "summary": "Reindex Document"
       }
     },
+    "/evaluations": {
+      "get": {
+        "operationId": "list_evaluations_evaluations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationRunList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "List Evaluations"
+      },
+      "post": {
+        "description": "Run a dataset through the configured dense retrieval now and store the run. Corpus-mode\ndatasets retrieve only from their own documents (indexed on first use); live-mode datasets\nretrieve from this workspace with the caller's document access.",
+        "operationId": "run_evaluation_evaluations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationRunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found (or not visible to the signed-in user)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Embedding provider, LLM provider or vector index failure"
+          }
+        },
+        "summary": "Run Evaluation"
+      }
+    },
+    "/evaluations/datasets": {
+      "get": {
+        "description": "Evaluation datasets available on the server, with their validation status.",
+        "operationId": "evaluation_datasets_evaluations_datasets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDatasetList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "Evaluation Datasets"
+      }
+    },
+    "/evaluations/{run_id}": {
+      "get": {
+        "description": "A run with its aggregate metrics and every query's expected and retrieved passages.",
+        "operationId": "get_evaluation_evaluations__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationRunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found (or not visible to the signed-in user)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "Get Evaluation"
+      }
+    },
     "/health": {
       "get": {
         "description": "Unauthenticated liveness probe. Reveals nothing about the workspace.",
@@ -7894,6 +11048,7 @@
     },
     "/ingestion/metrics": {
       "get": {
+        "description": "Pipeline totals over the jobs the caller may see: the whole workspace for tenant-wide access,\notherwise the caller's own jobs and jobs whose every document they can read.",
         "operationId": "ingestion_metrics_ingestion_metrics_get",
         "responses": {
           "200": {
@@ -8210,6 +11365,55 @@
           }
         },
         "summary": "System Info"
+      }
+    },
+    "/system/topology": {
+      "get": {
+        "description": "Live health of every component (probes plus the last 24 h of recorded activity) and the\ningestion and query data flows between them. Read-only.",
+        "operationId": "system_topology_system_topology_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceTopology"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired or was revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in role is not allowed to do this (or the CSRF header is missing)"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal server error (details are logged server-side, never returned)"
+          }
+        },
+        "summary": "System Topology"
       }
     },
     "/taxonomy/document-types": {

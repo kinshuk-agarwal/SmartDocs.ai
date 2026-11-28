@@ -20,6 +20,7 @@ const FILTERS: { value: string; label: string }[] = [
   { value: "partially_failed", label: "Partially failed" },
   { value: "failed", label: "Failed" },
   { value: "interrupted", label: "Interrupted" },
+  { value: "queued", label: "Queued" },
   { value: "running", label: "Running" },
 ];
 const PAGE = 20;
@@ -45,7 +46,7 @@ export function PipelinePage() {
     <>
       <PageHeader
         title="Pipeline"
-        description="Every ingestion job, the stages each file went through, and the counts recorded from persisted rows."
+        description="Every ingestion job you can see, the stages each file went through, and the counts recorded from persisted rows. Totals cover exactly the jobs listed below."
       />
 
       {metrics.isError ? (

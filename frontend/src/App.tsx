@@ -1,7 +1,7 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { Compass } from "lucide-react";
 import * as React from "react";
-import { createBrowserRouter, Link, RouterProvider, type RouteObject, useRouteError } from "react-router";
+import { createBrowserRouter, Link, Navigate, RouterProvider, type RouteObject, useRouteError } from "react-router";
 import { Toaster } from "sonner";
 
 import { EmptyState, PageHeader } from "./components/common";
@@ -32,10 +32,12 @@ const DocumentsPage = React.lazy(() => import("./features/documents/DocumentsPag
 const DocumentDetailPage = React.lazy(() => import("./features/documents/DocumentDetailPage").then((m) => ({ default: m.DocumentDetailPage })));
 const PipelinePage = React.lazy(() => import("./features/pipeline/PipelinePage").then((m) => ({ default: m.PipelinePage })));
 const JobDetailPage = React.lazy(() => import("./features/pipeline/JobDetailPage").then((m) => ({ default: m.JobDetailPage })));
-const IndexStoragePage = React.lazy(() => import("./features/index/IndexStoragePage").then((m) => ({ default: m.IndexStoragePage })));
+const ActivityPage = React.lazy(() => import("./features/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
+const SystemHealthPage = React.lazy(() => import("./features/system/SystemHealthPage").then((m) => ({ default: m.SystemHealthPage })));
 const SettingsPage = React.lazy(() => import("./features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const MembersPage = React.lazy(() => import("./features/members/MembersPage").then((m) => ({ default: m.MembersPage })));
 const HistoryPage = React.lazy(() => import("./features/history/HistoryPage").then((m) => ({ default: m.HistoryPage })));
+const EvaluationPage = React.lazy(() => import("./features/evaluation/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
 const TaxonomyPage = React.lazy(() => import("./features/taxonomy/TaxonomyPage").then((m) => ({ default: m.TaxonomyPage })));
 
 function PageFallback() {
@@ -90,8 +92,12 @@ export const routes: RouteObject[] = [
       { path: "documents/:documentId", element: <Titled title="Document"><RequirePermission permission="read_documents"><DocumentDetailPage /></RequirePermission></Titled> },
       { path: "pipeline", element: <Titled title="Pipeline"><RequirePermission permission="view_ingestion"><PipelinePage /></RequirePermission></Titled> },
       { path: "pipeline/jobs/:jobId", element: <Titled title="Job"><RequirePermission permission="view_ingestion"><JobDetailPage /></RequirePermission></Titled> },
-      { path: "index", element: <Titled title="Index & Storage"><RequirePermission permission="view_analytics"><IndexStoragePage /></RequirePermission></Titled> },
+      { path: "system", element: <Titled title="System health"><RequirePermission permission="view_analytics"><SystemHealthPage /></RequirePermission></Titled> },
+      // The former Index & Storage page: its checks now live in the Chroma component of System health.
+      { path: "index", element: <Navigate to="/system?component=chroma" replace /> },
+      { path: "evaluation", element: <Titled title="Evaluation"><RequirePermission permission="view_analytics"><EvaluationPage /></RequirePermission></Titled> },
       { path: "taxonomy", element: <Titled title="Taxonomy"><RequirePermission permission="manage_taxonomy_content"><TaxonomyPage /></RequirePermission></Titled> },
+      { path: "activity", element: <Titled title="Activity"><RequirePermission permission="manage_users"><ActivityPage /></RequirePermission></Titled> },
       { path: "members", element: <Titled title="Members"><RequirePermission permission="manage_users"><MembersPage /></RequirePermission></Titled> },
       { path: "settings", element: <Titled title="Settings"><SettingsPage /></Titled> },
       { path: "*", element: <Titled title="Not found"><NotFoundPage /></Titled> },

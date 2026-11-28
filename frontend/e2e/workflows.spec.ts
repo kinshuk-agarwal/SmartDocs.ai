@@ -56,9 +56,21 @@ async function openUpload(page: Page) {
   await expect(page.getByText(/up to 25 MB each/)).toBeVisible();
 }
 
-async function uploadFiles(page: Page, files: ReturnType<typeof file>[]) {
+async function chooseOption(page: Page, label: string, option: string) {
+  await page.getByRole("combobox", { name: label }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
+const UNCLASSIFIED = "Unclassified \u2014 I'm not sure";
+
+/** Uploads through the dialog. Every upload makes the scope decision: a domain (and optional
+ * subdomain), or explicitly "unclassified" (the default here). */
+async function uploadFiles(page: Page, files: ReturnType<typeof file>[], scope?: { primary: string; sub?: string }) {
   await openUpload(page);
   await page.getByTestId("upload-input").setInputFiles(files);
+  await expect(page.getByRole("button", { name: /Upload and index/ })).toBeDisabled(); // no scope chosen yet
+  await chooseOption(page, "Primary knowledge domain", scope?.primary ?? UNCLASSIFIED);
+  if (scope?.sub) await chooseOption(page, "Subdomain (optional)", scope.sub);
   await page.getByRole("button", { name: /Upload and index/ }).click();
   await expect(page.getByRole("list", { name: "Upload results" })).toBeVisible({ timeout: 120_000 });
 }
@@ -179,10 +191,11 @@ test("reindex runs to completion and is recorded as a job", async ({ page }) => 
   await page.goto("/documents?q=Vendor");
   await page.getByRole("link", { name: "Vendor_Onboarding_Guide.md" }).click();
   await page.getByRole("button", { name: "Reindex" }).click();
-  await expect(page.getByText("Reindexed Vendor_Onboarding_Guide.md")).toBeVisible({ timeout: 60_000 });
+  // Queued for the worker; the job page follows it live until it finishes.
+  await expect(page.getByText("Reindex queued: Vendor_Onboarding_Guide.md")).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "View job" }).click();
   await expect(page.getByRole("heading", { name: "Reindex job" })).toBeVisible();
-  await expect(page.getByText("Succeeded").first()).toBeVisible();
+  await expect(page.getByText("Succeeded").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("dt", { hasText: /^Verified$/ }).locator("xpath=following-sibling::dd")).toHaveText("1");
 });
 
@@ -195,21 +208,31 @@ test("ask returns a cited answer with real retrieved sources", async ({ page }) 
   const citation = page.getByRole("button", { name: /^Citation 1: Vendor_Onboarding_Guide\.md/ });
   await expect(citation).toBeVisible();
   await citation.click();
-  const source = page.locator("#source-1");
+  const source = page.locator("[id^='source-1-']");
   await expect(source).toContainText("Vendor_Onboarding_Guide.md");
   await expect(source).toContainText("Distance");
   await expect(source).toContainText("requires completion of the registration form");
   await expect(page.getByText(/confidence/i)).toHaveCount(0);
 
-  await expect(page.getByText("Embedding dimensions").locator("..")).toContainText("384");
-  await page.getByRole("tab", { name: /Trace/ }).click();
-  await expect(page.getByText("Vector search")).toBeVisible(); // real, server-measured trace
-  await expect(page.getByText("Passages you may read")).toBeVisible();
-
   await source.getByRole("link", { name: "Vendor_Onboarding_Guide.md" }).click();
   await expect(page.getByRole("heading", { name: /Vendor_Onboarding_Guide\.md/ })).toBeVisible();
+  // The conversation is saved: it is reopened after navigating away and listed under Chats.
   await page.goto("/ask");
-  await expect(page.getByText("This session")).toBeVisible(); // session survives navigation
+  const log = page.getByRole("log", { name: "Conversation" });
+  await expect(log.getByText("What does vendor onboarding require?", { exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Conversations" })).toContainText("What does vendor onboarding require?");
+
+  // How it was answered: real index facts and the server-measured trace, kept with the saved turn.
+  await log.getByRole("button", { name: /^How it was answered/ }).click();
+  await expect(page.getByText("Embedding dimensions").locator("..")).toContainText("384");
+  await expect(page.getByText("Vector search")).toBeVisible();
+  await expect(page.getByText("Passages you may read")).toBeVisible();
+
+  // A follow-up in the same chat is understood from the previous question.
+  await page.getByRole("textbox", { name: "Question" }).fill("can you give me a more detailed answer");
+  await page.keyboard.press("Enter");
+  await expect(log.getByText(/Understood as a follow-up/)).toContainText("What does vendor onboarding require?", { timeout: 60_000 });
+  await expect(log.getByText(/Test answer \(extractive stand-in, not an LLM\)/)).toHaveCount(2);
 });
 
 test("asking one document searches only that document and marks cited sources", async ({ page }) => {
@@ -219,14 +242,21 @@ test("asking one document searches only that document and marks cited sources", 
   await expect(page.getByRole("button", { name: "Documents to search: Procurement_Policy.txt" })).toBeVisible();
 
   // A vendor question would normally retrieve the vendor guide; scoped, only the policy is searched.
-  await page.getByRole("textbox", { name: "Question" }).fill("What does vendor onboarding require?");
+  await page.getByRole("textbox", { name: "Question" }).fill("What approval does a vendor purchase require?");
   await page.keyboard.press("Enter");
   await expect(page.getByText(/Test answer \(extractive stand-in, not an LLM\)/)).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("Searched only")).toBeVisible();
+  await page.getByRole("button", { name: /^Sources/ }).click();
   const sources = page.locator("li[id^='source-']");
   await expect(sources.first()).toBeVisible();
   for (const row of await sources.all()) await expect(row).toContainText("Procurement_Policy.txt");
-  await expect(page.locator("#source-1")).toContainText("Cited");
+  await expect(page.locator("[id^='source-1-']")).toContainText("Cited");
+
+  // The policy says nothing about onboarding: with the real embedding model, the answer says
+  // so instead of answering from unrelated passages (Phase 5 evidence check).
+  await page.getByRole("textbox", { name: "Question" }).fill("What does vendor onboarding require?");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/couldn't find sufficient evidence in the documents you can access/).first()).toBeVisible({ timeout: 60_000 });
 });
 
 test("pipeline inspector shows stage failures and retry results honestly", async ({ page }) => {
@@ -243,7 +273,8 @@ test("pipeline inspector shows stage failures and retry results honestly", async
 
   await page.getByRole("button", { name: /Retry failed items/ }).click();
   await expect(page.getByRole("heading", { name: "Retry job" })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText("parse_failed").first()).toBeVisible(); // a corrupt file stays corrupt
+  await expect(page.getByText("parse_failed").first()).toBeVisible({ timeout: 60_000 }); // a corrupt file stays corrupt
+  await expect(page.getByText("Failed").first()).toBeVisible(); // permanent: not retried automatically
 });
 
 test("delete removes a document and keeps a tombstone", async ({ page }) => {
@@ -266,10 +297,42 @@ test("overview and index pages show real, consistent numbers", async ({ page }) 
   await expect(tile).toContainText(String(stats.served_vectors));
   await expect(page.getByText("SQL and vector index agree")).toBeVisible();
 
+  // The consistency check now lives in the Chroma component of System health (the old URL redirects).
   await page.goto("/index");
-  await page.getByRole("button", { name: "Run full verification" }).click();
-  await expect(page.getByText("Missing in Chroma").locator("..")).toContainText("0");
-  await expect(page.getByText("Orphaned in Chroma").locator("..")).toContainText("0");
+  await expect(page).toHaveURL(/\/system\?component=chroma$/);
+  const chroma = page.getByRole("region", { name: "Chroma details" });
+  await chroma.getByRole("button", { name: "Run full verification" }).click();
+  await expect(chroma.getByText("Missing in Chroma").locator("..")).toContainText("0");
+  await expect(chroma.getByText("Orphaned in Chroma").locator("..")).toContainText("0");
+});
+
+test("system health shows the live topology of the running services", async ({ page }) => {
+  // Activity for the pipelines to be judged by: one upload (processed by the real worker thread) and one question.
+  const up = await page.request.post("/api/add_docs", {
+    headers: CLIENT, multipart: { files: file("Health_Check_Notes.txt", "Health check notes: the status page refreshes every fifteen seconds.") },
+  });
+  expect(up.ok(), await up.text()).toBe(true);
+  const docId = (await up.json()).documents[0].document_id;
+  await expect.poll(async () => (await (await page.request.get(`/api/documents/${docId}`)).json()).status, { timeout: 60_000 }).toBe("indexed");
+  expect((await page.request.get("/api/ask", { params: { query: "How often does the status page refresh?" } })).ok()).toBe(true);
+
+  const topo = await (await page.request.get("/api/system/topology")).json();
+  const status = Object.fromEntries(topo.nodes.map((n: { id: string; status: string }) => [n.id, n.status]));
+  // Real probes against the e2e stack: SQLite, embedded Chroma, the real embedding model, the worker's heartbeats.
+  expect(status).toMatchObject({ database: "ok", chroma: "ok", embedding: "ok", worker: "ok", orchestration: "ok", answer: "ok" });
+  // An earlier test uploads a deliberately corrupt PDF: extraction is then honestly "degraded"
+  // (a failure within the hour), never "down" (the latest run succeeded) or "idle".
+  expect(["ok", "degraded"]).toContain(status.extraction);
+  expect(Object.values(status)).not.toContain("down");
+
+  await page.goto("/system");
+  const ingestion = page.getByRole("group", { name: "Ingestion pipeline topology" });
+  await expect(ingestion.getByRole("button", { name: /^Ingestion worker: Healthy/ })).toBeVisible();
+  await expect(ingestion.locator('[data-edge="i:api-worker"]')).toHaveAttribute("data-enabled", "true");
+  await expect(ingestion.locator('[data-edge="i:api-extraction"]')).toHaveAttribute("data-enabled", "false");
+  const query = page.getByRole("group", { name: "Query pipeline topology" });
+  await query.getByRole("button", { name: /^LLM:/ }).click();
+  await expect(page.getByRole("region", { name: "LLM details" })).toContainText("extractive test stand-in");
 });
 
 test("unknown records and routes show clear states", async ({ page }) => {
@@ -319,6 +382,14 @@ test("sign-in is required and members see only the documents they upload", async
   await expect(rows.nth(1)).toContainText("Member_Notes.txt");
   const other = adminDocs.find((d: { status: string }) => d.status !== "deleted");
   expect((await anon.request.get(`/api/documents/${other.id}`)).status()).toBe(404);
+
+  // The member's Pipeline page loads, and its totals cover only the member's own job.
+  await anon.goto("/pipeline");
+  await expect(anon.getByRole("table", { name: "Ingestion jobs" }).getByRole("row")).toHaveCount(2);
+  await expect(anon.getByText("Something went wrong")).toHaveCount(0);
+  const memberMetrics = await (await anon.request.get("/api/ingestion/metrics")).json();
+  expect(memberMetrics.jobs_total).toBe(1);
+
   await anon.goto("/members");
   await expect(anon.getByText("Your role doesn't include this page")).toBeVisible();
 
@@ -326,4 +397,74 @@ test("sign-in is required and members see only the documents they upload", async
   await page.goto("/documents");
   await expect(page.getByText("Uploaded by member@e2e.test")).toBeVisible();
   await anonymous.close();
+});
+
+test("uploads are classified with the uploader's chosen domain and subdomain", async ({ page }) => {
+  await uploadFiles(page, [file("Access_Review_Standard.txt", "Access review standard: privileged accounts are reviewed every quarter by the identity team.")],
+    { primary: "Security & Compliance", sub: "Identity and access management" });
+  const dialog = page.getByRole("dialog", { name: "Upload documents" });
+  await expect(dialog.getByText("Classified under Security & Compliance \u203a Identity and access management")).toBeVisible();
+  await dialog.getByRole("link", { name: "Access_Review_Standard.txt" }).click();
+  await page.getByRole("tab", { name: /Classification/ }).click();
+  const summary = page.getByLabel("Assigned classification");
+  await expect(summary).toContainText("Security & Compliance \u203a Identity and access management");
+  await expect(summary).toContainText("Set at upload");
+  await expect(page.getByRole("list", { name: "Classification history" })).toContainText("Set at upload");
+});
+
+test("evaluation runs the seed dataset on the real retrieval stack without touching the workspace", async ({ page }) => {
+  const docsBefore = (await (await page.request.get("/api/documents")).json()).total;
+  await page.goto("/evaluation");
+  await expect(page.getByText("No evaluation runs yet")).toBeVisible();
+  await chooseOption(page, "Dataset", "seed v0.1.0"); // other datasets (e.g. the domain test pack) sit alongside it
+  const run = page.getByRole("button", { name: "Run evaluation" });
+  await expect(run).toBeDisabled(); // the seed's labels are not verified yet: an explicit opt-in is required
+  await page.getByRole("checkbox", { name: /unverified labels/ }).check();
+  await run.click();
+  await expect(page.getByText("Preliminary result: not a retrieval baseline")).toBeVisible({ timeout: 120_000 });
+  const rows = page.getByRole("table", { name: "Evaluation runs" }).getByRole("row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("succeeded");
+  await expect(page.getByText(/8 \(6 scored, 0 with label errors\)/)).toBeVisible();
+
+  await page.getByRole("button", { name: /How quickly must a SEV1 incident be acknowledged/ }).click();
+  await expect(page.getByRole("heading", { name: "Expected passages" })).toBeVisible();
+  await expect(page.getByText(/Retrieved \(top 10\)/)).toBeVisible();
+
+  const runs = await (await page.request.get("/api/evaluations")).json();
+  expect(runs.runs[0].embedding_model).toBe((await (await page.request.get("/api/system/info")).json()).embedding_model);
+  expect((await (await page.request.get("/api/documents")).json()).total).toBe(docsBefore); // corpus lives elsewhere
+});
+
+test("a temporary upload is removed with its chunks and vectors at sign-out, and nothing else is", async ({ page }) => {
+  const stats = async () => (await (await page.request.get("/api/index/stats")).json());
+  const before = await stats();
+  const docsBefore = (await (await page.request.get("/api/documents")).json()).total;
+
+  await openUpload(page);
+  await page.getByTestId("upload-input").setInputFiles([file("Scratch_Notes.txt", "Scratch notes: the quarterly drill uses the blue runbook.")]);
+  await chooseOption(page, "Primary knowledge domain", UNCLASSIFIED);
+  await page.getByRole("checkbox", { name: /Temporary: delete when I sign out/ }).check();
+  await page.getByRole("button", { name: /Upload and index/ }).click();
+  await expect(page.getByRole("list", { name: "Upload results" })).toBeVisible({ timeout: 120_000 });
+  const listed = await (await page.request.get("/api/documents", { params: { q: "Scratch_Notes" } })).json();
+  const id = listed.documents[0].id;
+  expect(listed.documents[0].temporary).toBe(true);
+  await expect.poll(async () => (await (await page.request.get(`/api/documents/${id}`)).json()).status, { timeout: 60_000 }).toBe("indexed");
+  await expect.poll(async () => (await stats()).served_vectors).toBeGreaterThan(before.served_vectors);
+  await page.goto("/documents");
+  await expect(page.getByRole("row", { name: /Scratch_Notes\.txt/ })).toContainText("Temporary");
+
+  // Sign out through the menu, then back in: the document and everything derived from it are gone.
+  await page.getByRole("button", { name: "Account and workspace" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await signIn(page);
+  expect((await page.request.get(`/api/documents/${id}`)).status()).toBe(404);
+  const after = await stats();
+  expect(after.served_vectors).toBe(before.served_vectors);
+  expect(after.chroma_vectors).toBe(before.chroma_vectors);
+  expect(after.sql_chunks).toBe(before.sql_chunks);
+  expect(after.consistent).toBe(true);
+  expect((await (await page.request.get("/api/documents")).json()).total).toBe(docsBefore);
 });

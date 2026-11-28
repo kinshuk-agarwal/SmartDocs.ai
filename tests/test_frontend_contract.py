@@ -16,8 +16,8 @@ def test_system_info_exposes_limits_and_models_but_no_secrets(client, settings):
     assert info["tenant_id"] == "default"
     assert info["index_version"] == settings.index_version
     assert info["collection"] == settings.chroma_collection
-    assert info["ingestion_mode"] == "synchronous"
-    assert info["chunking_strategy"] == "parent_child:parent=60:parent_overlap=0:child=24:child_overlap=4:tokens=approx_v1:clean=v1:ctx=v1"
+    assert info["ingestion_mode"] == "inline"  # the test settings; the default is "worker"
+    assert info["chunking_strategy"] == "parent_child:parent=60:parent_overlap=0:child=24:child_overlap=4:tokens=approx_v1:clean=v1:ctx=v1:sections=v1"
     assert info["chunking"]["mode"] == "parent_child"
     assert (info["chunking"]["parent_tokens"], info["chunking"]["child_tokens"]) == (60, 24)
     assert info["viewer"]["actor"] == "tester@example.com" and info["viewer"]["role"] == "tenant_admin"

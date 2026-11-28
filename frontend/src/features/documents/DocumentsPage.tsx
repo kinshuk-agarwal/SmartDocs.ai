@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Select,
 } from "@/components/ui/overlays";
-import { Card, Input, Skeleton } from "@/components/ui/primitives";
+import { Badge, Card, Input, Skeleton } from "@/components/ui/primitives";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ClassificationStatus, DocumentStatus, DocumentSummary } from "@/lib/api/types";
 import { formatNumber } from "@/lib/format";
@@ -255,6 +255,7 @@ function DocumentRow({ doc, reindexing, onOpen, onReindex, onDelete, canManage, 
             >
               {doc.filename}
             </Link>
+            {doc.temporary && !deleted && <Badge variant="muted" size="sm" className="mt-0.5" title="Deleted with its extracted text, chunks and vectors when the uploader's session ends">Temporary</Badge>}
             <p className="text-[12px] text-ink-muted">
               {fileTypeLabel(doc.file_type)} · v{doc.latest_version_number}
               {doc.document_type && <> · {doc.document_type.name}</>}

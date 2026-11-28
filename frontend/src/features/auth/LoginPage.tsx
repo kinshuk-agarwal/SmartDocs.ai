@@ -49,10 +49,11 @@ export function LoginPage() {
   const [error, setError] = React.useState<unknown>(null);
   const passwordRef = React.useRef<HTMLInputElement>(null);
   const next = safeNext(params.get("next"));
+  const [mode, setMode] = React.useState<"signin" | "request">(params.get("request") === "1" ? "request" : "signin");
 
   React.useEffect(() => {
-    document.title = "Sign in · SmartDocs.ai";
-  }, []);
+    document.title = mode === "request" ? "Request access · SmartDocs.ai" : "Sign in · SmartDocs.ai";
+  }, [mode]);
 
   if (session.data) return <Navigate to={next} replace />;
 
@@ -120,6 +121,7 @@ export function LoginPage() {
         <div className="w-full max-w-[380px]">
           <div className="mb-10 lg:hidden"><Brand /></div>
 
+          {mode === "request" ? <RequestAccess onBack={() => setMode("signin")} initialEmail={email} /> : (<>
           <h1 className="font-display text-[28px] font-semibold tracking-[-0.02em] text-ink">Sign in</h1>
           <p className="mt-1.5 text-[14px] text-ink-muted">Welcome back. Sign in to your workspace to continue.</p>
 
@@ -167,11 +169,88 @@ export function LoginPage() {
           </form>
 
           <div className="mt-8 rounded-lg border border-border bg-subtle px-4 py-3 text-[12.5px] leading-relaxed text-ink-muted">
-            <span className="font-medium text-ink-secondary">No account?</span> Accounts are created by your workspace admin.
-            Forgot your password? Ask an admin to reset it.
+            <span className="font-medium text-ink-secondary">No account?</span>{" "}
+            <button type="button" className="font-medium text-brand hover:underline" onClick={() => { setError(null); setMode("request"); }}>
+              Request access
+            </button>{" "}
+            and a workspace admin will review it. Forgot your password? Ask an admin to reset it.
           </div>
+          </>)}
         </div>
       </section>
     </main>
+  );
+}
+
+/** Self sign-up: the account is created pending and can sign in once a workspace admin approves it. */
+function RequestAccess({ onBack, initialEmail }: { onBack: () => void; initialEmail: string }) {
+  const [name, setName] = React.useState("");
+  const [email, setEmail] = React.useState(initialEmail);
+  const [password, setPassword] = React.useState("");
+  const [confirm, setConfirm] = React.useState("");
+  const [pending, setPending] = React.useState(false);
+  const [error, setError] = React.useState<unknown>(null);
+  const [done, setDone] = React.useState<string | null>(null);
+  const mismatch = confirm.length > 0 && confirm !== password;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPending(true);
+    setError(null);
+    try {
+      const r = await api.register({ email: email.trim(), password, display_name: name.trim() || undefined });
+      setDone(r.message);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  if (done) {
+    return (
+      <>
+        <h1 className="font-display text-[28px] font-semibold tracking-[-0.02em] text-ink">Request sent</h1>
+        <Banner tone="good" className="mt-6" title="Waiting for approval">{done}</Banner>
+        <Button variant="outline" className="mt-6 h-10 w-full" onClick={onBack}>Back to sign in</Button>
+      </>
+    );
+  }
+  return (
+    <>
+      <h1 className="font-display text-[28px] font-semibold tracking-[-0.02em] text-ink">Request access</h1>
+      <p className="mt-1.5 text-[14px] text-ink-muted">A workspace administrator approves new accounts and chooses your role. You can sign in once approved.</p>
+      <form onSubmit={submit} className="mt-7 space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="request-name">Name</Label>
+          <Input id="request-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} className="h-10" />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="request-email">Work e-mail</Label>
+          <Input id="request-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="h-10" />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="request-password">Password</Label>
+          <Input id="request-password" type="password" autoComplete="new-password" required minLength={10} value={password}
+            onChange={(e) => setPassword(e.target.value)} className="h-10" aria-describedby="request-password-hint" />
+          <p id="request-password-hint" className="text-[12px] text-ink-muted">At least 10 characters.</p>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="request-confirm">Confirm password</Label>
+          <Input id="request-confirm" type="password" autoComplete="new-password" required value={confirm}
+            onChange={(e) => setConfirm(e.target.value)} className="h-10" aria-invalid={mismatch || undefined} />
+          {mismatch && <p className="text-[12px] text-bad-ink">The passwords don't match.</p>}
+        </div>
+        {error != null && (
+          <div role="alert" className="rounded-lg border border-bad/25 bg-bad-soft px-3 py-2.5 text-[13px] text-bad-ink"><ApiErrorText error={error} /></div>
+        )}
+        <Button type="submit" className="h-10 w-full text-[14px]" disabled={pending || !email.trim() || password.length < 10 || mismatch || !confirm}>
+          {pending ? <><Loader2 className="animate-spin" /> Sending…</> : <>Request access <ArrowRight /></>}
+        </Button>
+      </form>
+      <p className="mt-6 text-center text-[13px] text-ink-muted">
+        Already have an account? <button type="button" className="font-medium text-brand hover:underline" onClick={onBack}>Sign in</button>
+      </p>
+    </>
   );
 }

@@ -1,0 +1,54 @@
+# Render Blueprint for the SmartDocs API (free plan, demo).
+#
+# Free instances have no persistent disk: the SQLite database, vector index and uploaded files are
+# wiped on every restart or deploy, and the service sleeps after ~15 minutes without traffic (the
+# first request then takes about a minute). The admin account is recreated on each start from
+# BOOTSTRAP_ADMIN_*. For lasting data, use a paid instance with a disk mounted at /var/data and
+# point DATABASE_URL, DATA_DIR and CHROMA_PERSIST_DIR there.
+#
+# Secrets (sync: false) are entered in the Render dashboard when the Blueprint is created; they are
+# never stored in git.
+services:
+  - type: web
+    name: smartdocs-api
+    runtime: python
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r requirements-render.txt
+    startCommand: uvicorn smartdocs_ai.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips '*'
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.2"
+      # Models: OpenAI for answers and embeddings (no local model fits in 512 MB).
+      - key: LLM_PROVIDER
+        value: openai
+      - key: OPENAI_CHAT_MODEL
+        value: gpt-4o-mini
+      - key: EMBEDDINGS_PROVIDER
+        value: openai
+      - key: OPENAI_EMBED_MODEL
+        value: text-embedding-3-small
+      - key: OPENAI_API_KEY
+        sync: false
+      # Storage (ephemeral on the free plan).
+      - key: DATABASE_URL
+        value: sqlite:///storage/smartdocs.db
+      - key: DATA_DIR
+        value: storage/data
+      - key: CHROMA_PERSIST_DIR
+        value: storage/chroma
+      - key: AUTO_MIGRATE
+        value: "true"
+      # One process: uploads are indexed inside the request (no separate worker service).
+      - key: INGESTION_MODE
+        value: inline
+      # Sign-in: HTTPS-only session cookie; the first admin is created on each (fresh) start.
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: SELF_SIGNUP
+        value: "true"

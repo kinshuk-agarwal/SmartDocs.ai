@@ -43,6 +43,8 @@ SEGMENT_SEPARATOR = "\n\n"
 TOKENIZER_ID = "approx_v1"
 CLEANUP_ID = "v1"  # PDF text cleanup rules; bump when they change (changes chunk IDs)
 CONTEXT_ID = "v1"  # contextual embedding header format; bump when it changes (re-embeds)
+SECTIONS_ID = "v1"  # section-aware parent boundaries; bump when the rules change (changes chunk IDs)
+MIN_SECTION_BODY_TOKENS = 8  # a heading with less text than this under it joins the next section
 _TOKEN_RE = re.compile(r"\w+|[^\w\s]", re.UNICODE)
 _HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
 MAX_SECTION_TITLE = 200
@@ -68,6 +70,7 @@ def chunking_strategy(settings: Settings) -> str:
         + (f":min={settings.child_min_tokens}" if settings.child_min_tokens else "")
         + (f":clean={CLEANUP_ID}" if settings.pdf_text_cleanup else "")
         + (f":ctx={CONTEXT_ID}" if settings.contextual_embeddings else "")
+        + f":sections={SECTIONS_ID}"
     )
 
 
@@ -101,6 +104,7 @@ class ChunkSpec:
     token_count: int | None = None
     section_title: str | None = None
     embed_text: str | None = None  # text sent to the embedding model (context header + text); None = text
+    section_path: list[str] | None = None  # heading hierarchy, outermost first
 
 
 @dataclass
@@ -118,6 +122,8 @@ class ParentSpec:
     row_end: int | None
     section_title: str | None
     child_count: int = 0
+    section_path: list[str] | None = None
+    section_level: int | None = None
 
 
 @dataclass
@@ -283,6 +289,20 @@ def looks_like_heading(line: str) -> bool:
     return capitalised / len(significant) >= 0.75
 
 
+_NUMBER_PREFIX_RE = re.compile(r"^(\d+(?:\.\d+)*)\.?\s")
+
+
+def heading_level(title: str, markdown_level: int | None = None) -> int:
+    """Depth of a heading: Markdown ``#`` count; "2.3.1 Title" -> 3; anything else -> 1.
+
+    Unnumbered plain-text headings cannot be ranked reliably from text alone, so they are treated
+    as top-level (a documented limitation of text-based structure detection)."""
+    if markdown_level:
+        return markdown_level
+    m = _NUMBER_PREFIX_RE.match(title)
+    return len(m.group(1).split(".")) if m else 1
+
+
 def document_title(pages: list[LCDocument], filename: str) -> str:
     """PDF metadata title, else the first Markdown heading, else the filename made readable."""
     for p in pages[:1]:
@@ -344,11 +364,22 @@ class _JoinedText:
             offset += len(doc.page_content)
         self.text = "".join(parts)
         self._starts = [s.start for s in self.segments]
-        headings = [(m.start(), m.group(2).strip()) for m in _HEADING_RE.finditer(self.text)]
+        headings = [(m.start(), m.group(2).strip(), len(m.group(1))) for m in _HEADING_RE.finditer(self.text)]
         if not markdown and not headings and all(s.row is None for s in self.segments):
-            headings = self._plain_headings()
-        self._headings = headings
+            headings = [(pos, title, None) for pos, title in self._plain_headings()]
+        self._headings = [(pos, title) for pos, title, _ in headings]
         self._heading_starts = [h[0] for h in self._headings]
+        # Heading hierarchy: each heading's path is its open ancestors (by level) plus itself.
+        self._levels: list[int] = []
+        self._paths: list[list[str]] = []
+        stack: list[tuple[int, str]] = []
+        for _pos, title, md_level in headings:
+            level = heading_level(title, md_level)
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            stack.append((level, title[:MAX_SECTION_TITLE]))
+            self._levels.append(level)
+            self._paths.append([t for _, t in stack])
 
     def _plain_headings(self) -> list[tuple[int, str]]:
         """Stand-alone heading-like lines (preceded by a blank line or a segment start)."""
@@ -377,6 +408,55 @@ class _JoinedText:
         if not self.segments:
             return None
         return self.segments[max(0, bisect.bisect_right(self._starts, offset) - 1)]
+
+    def heading_at(self, offset: int) -> int | None:
+        """Index of the last heading at or before ``offset`` (None before the first heading)."""
+        i = bisect.bisect_right(self._heading_starts, offset) - 1
+        return i if i >= 0 else None
+
+    def section_path(self, offset: int) -> list[str] | None:
+        """Heading hierarchy governing ``offset``; before any heading, the page's running head."""
+        i = self.heading_at(offset)
+        if i is not None:
+            return list(self._paths[i])
+        seg = self.segment_at(offset)
+        return [seg.running_title[:MAX_SECTION_TITLE]] if seg and seg.running_title else None
+
+    def headings(self) -> list[dict]:
+        """Detected structure: every heading with its level, path and page (for persistence)."""
+        out = []
+        for (pos, title), level, path in zip(self._headings, self._levels, self._paths):
+            seg = self.segment_at(pos)
+            out.append({"title": title[:MAX_SECTION_TITLE], "level": level, "path": path,
+                        "page": seg.page if seg else None, "offset": pos})
+        return out
+
+    def sections(self) -> list[tuple[int, int, int | None]]:
+        """Contiguous ``(start, end, heading index)`` spans covering the text, cut at headings.
+
+        Text before the first heading is its own span (heading index None). A heading with almost
+        no text under it (e.g. "2. Planning" directly followed by "2.1 Scope") is merged into the
+        next section, which keeps the more specific heading."""
+        n = len(self.text)
+        if not self._headings:
+            return [(0, n, None)] if self.text.strip() else []
+        bounds = [(0, None)] if self._heading_starts[0] > 0 else []
+        bounds += [(pos, i) for i, pos in enumerate(self._heading_starts)]
+        spans = [(start, bounds[k + 1][0] if k + 1 < len(bounds) else n, h) for k, (start, h) in enumerate(bounds)]
+        spans = [sp for sp in spans if self.text[sp[0]:sp[1]].strip()]
+        merged: list[tuple[int, int, int | None]] = []
+        carry: int | None = None  # start of heading-only sections waiting to join the next one
+        for k, (start, end, h) in enumerate(spans):
+            body = self.text[start:end]
+            if h is not None:
+                first_nl = body.find("\n")
+                body = body[first_nl + 1:] if first_nl >= 0 else ""
+            if estimate_tokens(body) < MIN_SECTION_BODY_TOKENS and k + 1 < len(spans):
+                carry = start if carry is None else carry
+                continue
+            merged.append((carry if carry is not None else start, end, h))
+            carry = None
+        return merged
 
     def section_title(self, start: int, end: int) -> str | None:
         """A heading at or before the span's start, else the first heading inside it, else the
@@ -461,20 +541,22 @@ def chunk_parent_child(
     max_merged = int(settings.child_chunk_tokens * 1.5)
 
     result = ChunkingResult(title=title)
-    for parent_text, p_start in _locate(joined.text, parent_splitter.split_text(joined.text)):
+    for parent_text, p_start, heading in _section_parents(joined, parent_splitter, settings.parent_chunk_tokens):
         if not parent_text.strip():
             result.rejected += 1
             continue
         p_end = p_start + len(parent_text)
         first, last = joined.segment_at(p_start), joined.segment_at(max(p_start, p_end - 1))
         p_hash = text_hash(parent_text)
+        path = joined.section_path(p_start if heading is None else joined._heading_starts[heading])
         parent = ParentSpec(
             id=stable_parent_id(document_version_id, strategy, len(result.parents), p_hash),
             parent_index=len(result.parents), text=parent_text, text_hash=p_hash,
             token_count=estimate_tokens(parent_text), start_index=p_start, end_index=p_end,
             page_start=first.page if first else None, page_end=last.page if last else None,
             row_start=first.row if first else None, row_end=last.row if last else None,
-            section_title=joined.section_title(p_start, p_end),
+            section_title=path[-1] if path else joined.section_title(p_start, p_end),
+            section_path=path, section_level=joined._levels[heading] if heading is not None else None,
         )
         # Children stay within one page (PDF) or row (CSV) so page/row citations are exact, except
         # that a passage too small to be useful on its own is merged into a neighbour.
@@ -493,6 +575,7 @@ def chunk_parent_child(
             index = len(result.accepted)
             c_hash = text_hash(child_text)
             section = joined.section_title(c_start, c_end) or parent.section_title
+            child_path = joined.section_path(c_start) or parent.section_path
             result.accepted.append(ChunkSpec(
                 id=stable_chunk_id(document_version_id, strategy, index, c_hash),
                 chunk_index=index, text=child_text, text_hash=c_hash,
@@ -502,12 +585,40 @@ def chunk_parent_child(
                 level=ChunkLevel.CHILD, parent_id=parent.id, position_in_parent=parent.child_count,
                 token_count=estimate_tokens(child_text), section_title=section,
                 embed_text=contextual_text(title, section, child_text) if settings.contextual_embeddings else None,
+                section_path=child_path,
             ))
             parent.child_count += 1
         if parent.child_count:
             result.parents.append(parent)
         # A parent whose children were all blank is dropped (it was counted via its children).
     return result
+
+
+def _section_parents(joined: _JoinedText, splitter: RecursiveCharacterTextSplitter,
+                     max_tokens: int) -> list[tuple[str, int, int | None]]:
+    """Parent spans that follow the document's sections: one parent per section, and a section
+    longer than ``max_tokens`` split into several parents that all keep that section's heading.
+    Without detectable headings this is the plain size-bounded split of the whole text."""
+    out: list[tuple[str, int, int | None]] = []
+    for start, end, heading in joined.sections():
+        text = joined.text[start:end]
+        if estimate_tokens(text) <= max_tokens:
+            out.append((text, start, heading))
+        else:
+            out.extend((piece, pos, heading) for piece, pos in _locate(text, splitter.split_text(text), base=start))
+    return out
+
+
+def extract_structure(pages: list[LCDocument], *, settings: Settings, file_type: str | None = None) -> dict:
+    """The structure chunking sees: headings (title, level, hierarchy path, page) after the same
+    cleanup. Persisted with the extraction so it can be inspected and compared between parsers."""
+    kind = (file_type or "").lower().lstrip(".")
+    running = None
+    if kind == "pdf" and settings.pdf_text_cleanup:
+        cleaned = clean_pdf_pages(pages)
+        pages, running = cleaned.pages, cleaned.running_titles
+    joined = _JoinedText(pages, running, markdown=kind == "md")
+    return {"headings": joined.headings(), "sections": len(joined.sections()), "tables": []}
 
 
 def build_chunks(

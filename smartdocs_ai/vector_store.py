@@ -9,6 +9,7 @@ Chroma is a derived index; the SQL tables are the system of record.
 """
 from __future__ import annotations
 
+import math
 import threading
 from dataclasses import dataclass
 from functools import lru_cache
@@ -31,13 +32,20 @@ class VectorHit:
 class VectorIndex:
     """One versioned Chroma collection, bound to a single embedding model."""
 
-    def __init__(self, persist_directory: str, collection_name: str, index_version: str, embedding_model: str):
+    def __init__(self, persist_directory: str, collection_name: str, index_version: str, embedding_model: str,
+                 host: str | None = None, port: int = 8001):
+        """Embedded (``PersistentClient`` at ``persist_directory``) by default; with ``host`` a Chroma
+        server (``chroma run --path <dir>``). The server is required as soon as more than one process
+        uses the index (API + worker): an embedded client keeps its vector index in memory and
+        does not see vectors another process writes, so its searches would fail or miss them."""
         self.persist_directory = persist_directory
         self.collection_name = collection_name
         self.index_version = index_version
         self.embedding_model = embedding_model
-        self._client = chromadb.PersistentClient(
-            path=persist_directory, settings=ChromaSettings(anonymized_telemetry=False)
+        chroma_settings = ChromaSettings(anonymized_telemetry=False)
+        self._client = (
+            chromadb.HttpClient(host=host, port=port, settings=chroma_settings) if host
+            else chromadb.PersistentClient(path=persist_directory, settings=chroma_settings)
         )
         self._collection = self._client.get_or_create_collection(
             name=collection_name,
@@ -127,6 +135,21 @@ class VectorIndex:
             for cid, dist, meta in zip(res["ids"][0], res["distances"][0], res["metadatas"][0])
         ]
 
+    def distances(self, embedding: Sequence[float], ids: Sequence[str]) -> dict[str, float]:
+        """Cosine distance (the collection's space, as ``query`` reports it) between ``embedding`` and
+        the stored vectors of ``ids``; for chunks found by keyword search rather than by ``query``."""
+        if not ids:
+            return {}
+        found = self._collection.get(ids=list(ids), include=["embeddings"])
+        q = [float(x) for x in embedding]
+        q_norm = math.sqrt(sum(x * x for x in q)) or 1.0
+        out: dict[str, float] = {}
+        for cid, vector in zip(found["ids"], found["embeddings"]):
+            v = [float(x) for x in vector]
+            v_norm = math.sqrt(sum(x * x for x in v)) or 1.0
+            out[cid] = 1.0 - sum(a * b for a, b in zip(q, v)) / (q_norm * v_norm)
+        return out
+
     def get_all(self, tenant_id: str) -> dict[str, Any]:
         return self._collection.get(
             where={"tenant_id": tenant_id}, include=["embeddings", "metadatas", "documents"]
@@ -156,4 +179,6 @@ def _build_vector_index() -> VectorIndex:
         collection_name=settings.chroma_collection,
         index_version=settings.index_version,
         embedding_model=settings.embedding_model_name,
+        host=settings.chroma_host,
+        port=settings.chroma_port,
     )

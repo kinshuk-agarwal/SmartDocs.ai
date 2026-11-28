@@ -467,7 +467,10 @@ def test_api_timestamps_are_utc_iso8601(client):
 
 
 def test_existing_naive_sqlite_timestamps_are_read_as_utc(client, session):
-    """Rows written before this change hold naive UTC wall-clock text: tag as UTC, never shift."""
+    """Rows written before this change hold naive UTC wall-clock text: tag as UTC, never shift.
+    (Legacy SQLite data only: PostgreSQL columns are timestamptz and every write is UTC-aware.)"""
+    if session.get_bind().dialect.name != "sqlite":
+        pytest.skip("legacy naive timestamp text exists only in SQLite databases")
     doc_id = _seed_documents(session, "default", 1)[0]
     session.execute(text("UPDATE documents SET created_at = '2026-01-01 12:00:00.000000' WHERE id = :id"),
                     {"id": doc_id})
@@ -481,7 +484,10 @@ def test_non_utc_values_are_converted_on_write(session):
     doc.deleted_at = datetime(2026, 1, 1, 17, 30, tzinfo=timezone(timedelta(hours=5, minutes=30)))
     session.commit()
     raw = session.execute(text("SELECT deleted_at FROM documents WHERE id = :id"), {"id": doc_id}).scalar_one()
-    assert raw.startswith("2026-01-01 12:00:00")  # stored as UTC wall-clock time
+    if session.get_bind().dialect.name == "sqlite":
+        assert raw.startswith("2026-01-01 12:00:00")  # stored as UTC wall-clock text
+    else:
+        assert raw == datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)  # timestamptz: the same instant
     session.expire_all()
     assert session.get(Document, doc_id).deleted_at == datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
